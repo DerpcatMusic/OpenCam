@@ -12,7 +12,8 @@ enum StudioTab { connect, looks, camera, scopes, output }
 enum AppRole { desktop, phone }
 
 /// Central studio controller: manages desktop QR receiver, phone QR scanner/streamer,
-/// zero-copy external textures, WGSL look parameters, and OS virtual camera readiness.
+/// Simple vs. Pro (Camo-grade) UI modes, full-sensor & custom resolutions, zero-copy
+/// external textures, WGSL look parameters, and OS virtual camera readiness.
 class StudioController extends ChangeNotifier {
   static const _textureChannel = MethodChannel('opencam/texture');
   static const _cameraChannel = MethodChannel('opencam/camera');
@@ -20,12 +21,14 @@ class StudioController extends ChangeNotifier {
   OpenCamCore? _core;
   Timer? _telemetryTimer;
   int _pollTick = 0;
+  String _lastSyncedRemoteSettingsJson = '';
 
   int? textureId;
   AppRole role = (Platform.isAndroid || Platform.isIOS)
       ? AppRole.phone
       : AppRole.desktop;
   StudioTab? activeTab = StudioTab.connect;
+  bool proMode = false;
   bool showGrid = false;
   bool scanningQr = false;
   String activePreset = 'Natural';
@@ -44,6 +47,14 @@ class StudioController extends ChangeNotifier {
       (telemetry.connected ||
           telemetry.mode == 'studio-demo' ||
           role == AppRole.phone);
+
+  LensInfo? get activeLens {
+    if (telemetry.lenses.isEmpty) return null;
+    for (final l in telemetry.lenses) {
+      if (l.id == camera.lensId) return l;
+    }
+    return telemetry.lenses.first;
+  }
 
   Future<void> init() async {
     _core = OpenCamCore.tryOpen();
@@ -102,17 +113,25 @@ class StudioController extends ChangeNotifier {
   }
 
   Future<void> _startPhoneHost() async {
+    // Enumerate real phone Camera2 lenses & full-sensor resolutions first.
+    try {
+      final raw = await _cameraChannel.invokeMethod<List<dynamic>>('getLenses');
+      if (raw != null && raw.isNotEmpty) {
+        final lenses = raw
+            .whereType<Map<dynamic, dynamic>>()
+            .map((m) => LensInfo.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        _core?.setLocalLenses(lenses);
+      }
+    } catch (_) {}
+
     final port = _core?.startHost('OpenCam Phone') ?? 4938;
     pairingUri =
         _core?.pairingUri('OpenCam Phone', port) ?? 'opencam2://127.0.0.1:$port';
     try {
       final id = await _cameraChannel.invokeMethod<int>('start', {
         'handle': _core?.handleAddress ?? 0,
-        'width': camera.width,
-        'height': camera.height,
-        'fps': camera.fps,
-        'codec': camera.codec,
-        'bitrateKbps': camera.bitrateKbps,
+        ...camera.toMap(),
       });
       if (id != null) textureId = id;
     } on PlatformException catch (e) {
@@ -135,12 +154,31 @@ class StudioController extends ChangeNotifier {
     if (_core == null) return;
     telemetry = _core!.telemetry();
     peers = _core!.discoveredPeers();
+
+    // When running on Phone, apply remote settings pushed from Desktop PC live.
+    if (role == AppRole.phone && telemetry.activeSettings != null) {
+      final remoteJson = telemetry.activeSettings!.toJsonString();
+      if (remoteJson != _lastSyncedRemoteSettingsJson) {
+        _lastSyncedRemoteSettingsJson = remoteJson;
+        camera = telemetry.activeSettings!;
+        _cameraChannel.invokeMethod('update', camera.toMap()).catchError((_) {});
+      }
+    }
     notifyListeners();
   }
 
   void _pollEnv() {
     if (_core == null) return;
     env = _core!.envStatus();
+    notifyListeners();
+  }
+
+  void setProMode(bool enabled) {
+    if (proMode == enabled) return;
+    proMode = enabled;
+    if (!proMode && activeTab == StudioTab.scopes) {
+      activeTab = StudioTab.looks;
+    }
     notifyListeners();
   }
 
@@ -186,24 +224,47 @@ class StudioController extends ChangeNotifier {
 
   void resetLook() => applyPreset(kLookPresets.first);
 
+  void resetCamera() {
+    updateCamera(const CameraState());
+    updateLook(
+      look.copyWith(mirror: false, rotationTurns: 0),
+      clearPreset: false,
+    );
+  }
+
+  void applyCustomResolution(int width, int height, {bool fullSensor = false}) {
+    final w = (width.clamp(320, 4096) & ~1);
+    final h = (height.clamp(240, 3072) & ~1);
+    updateCamera(camera.copyWith(
+      width: w,
+      height: h,
+      fullSensor: fullSensor,
+    ));
+  }
+
+  void setFullSensor(bool enabled) {
+    final lens = activeLens;
+    if (enabled && lens != null && lens.sensorWidth > 0 && lens.sensorHeight > 0) {
+      updateCamera(camera.copyWith(
+        width: lens.sensorWidth & ~1,
+        height: lens.sensorHeight & ~1,
+        fullSensor: true,
+      ));
+    } else {
+      updateCamera(camera.copyWith(
+        width: enabled ? 1920 : 1920,
+        height: enabled ? 1440 : 1080,
+        fullSensor: enabled,
+      ));
+    }
+  }
+
   void updateCamera(CameraState next) {
     camera = next;
     _core?.setCameraSettings(camera);
     if (role == AppRole.phone) {
-      _cameraChannel.invokeMethod('update', {
-        'width': next.width,
-        'height': next.height,
-        'fps': next.fps,
-        'codec': next.codec,
-        'bitrateKbps': next.bitrateKbps,
-        'zoom': next.zoom,
-        'torch': next.torch,
-        'autoExposure': next.autoExposure,
-        'iso': next.iso,
-        'shutterUs': next.shutterUs,
-        'autoFocus': next.autoFocus,
-        'focusDistance': next.focusDistance,
-      }).catchError((_) {});
+      _lastSyncedRemoteSettingsJson = camera.toJsonString();
+      _cameraChannel.invokeMethod('update', next.toMap()).catchError((_) {});
     }
     notifyListeners();
   }
@@ -265,8 +326,9 @@ class StudioController extends ChangeNotifier {
     if (telemetry.mode == 'studio-demo') {
       _startDesktopReceiver();
     } else {
-      _core?.startDemo(width: 1280, height: 720);
-      statusMessage = 'Test sensor active — try Looks & Shaders';
+      _core?.setCameraSettings(camera);
+      _core?.startDemo(width: camera.width, height: camera.height);
+      statusMessage = 'Test sensor active — try Looks, Full Sensor & Custom Resolutions';
     }
     _pollTelemetry();
   }

@@ -84,6 +84,8 @@ class OpenCamCore {
         _lib.lookupFunction<_SetLookNative, _SetLookDart>('opencam_set_look');
     _setSettings = _lib.lookupFunction<_SetSettingsNative, _SetSettingsDart>(
         'opencam_set_settings_json');
+    _setLenses = _lib.lookupFunction<_SetSettingsNative, _SetSettingsDart>(
+        'opencam_set_lenses_json');
     _telemetryJson = _lib.lookupFunction<_JsonQueryNative, _JsonQueryNative>(
         'opencam_telemetry_json');
     _peersJson = _lib.lookupFunction<_JsonQueryNative, _JsonQueryNative>(
@@ -127,6 +129,7 @@ class OpenCamCore {
   late final _StringFreeDart _stringFree;
   late final _SetLookDart _setLook;
   late final _SetSettingsDart _setSettings;
+  late final _SetSettingsDart _setLenses;
   late final _JsonQueryNative _telemetryJson;
   late final _JsonQueryNative _peersJson;
   late final _PairingUriDart _pairingUri;
@@ -216,6 +219,17 @@ class OpenCamCore {
     final ptr = settings.toJsonString().toNativeUtf8();
     try {
       _setSettings(_handle, ptr);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  void setLocalLenses(List<LensInfo> lenses) {
+    if (_disposed) return;
+    final jsonStr = jsonEncode(lenses.map((l) => l.toJson()).toList());
+    final ptr = jsonStr.toNativeUtf8();
+    try {
+      _setLenses(_handle, ptr);
     } finally {
       calloc.free(ptr);
     }

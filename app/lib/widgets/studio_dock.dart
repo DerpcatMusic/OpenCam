@@ -44,12 +44,13 @@ class StudioVerticalRail extends StatelessWidget {
             active: c.activeTab == StudioTab.camera,
             onTap: () => c.selectTab(StudioTab.camera),
           ),
-          _SpectrumRailTool(
-            glyph: SpectrumGlyph.scopes,
-            label: 'Scopes',
-            active: c.activeTab == StudioTab.scopes,
-            onTap: () => c.selectTab(StudioTab.scopes),
-          ),
+          if (c.proMode)
+            _SpectrumRailTool(
+              glyph: SpectrumGlyph.scopes,
+              label: 'Scopes',
+              active: c.activeTab == StudioTab.scopes,
+              onTap: () => c.selectTab(StudioTab.scopes),
+            ),
           if (c.role == AppRole.desktop)
             _SpectrumRailTool(
               glyph: SpectrumGlyph.broadcast,
@@ -183,7 +184,7 @@ class _SpectrumRailTool extends StatelessWidget {
   }
 }
 
-/// 1:1 Adobe Spectrum 2 application header bar (44px).
+/// 1:1 Adobe Spectrum 2 application header bar (44px) with Simple | Pro toggle.
 class StudioTopBar extends StatelessWidget {
   const StudioTopBar({super.key, required this.controller});
   final StudioController controller;
@@ -206,7 +207,8 @@ class StudioTopBar extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 540;
+          final compact = constraints.maxWidth < 600;
+          final ultraCompact = constraints.maxWidth < 430;
           return Row(
             children: [
               const SpectrumIcon(
@@ -214,16 +216,18 @@ class StudioTopBar extends StatelessWidget {
                 size: 18,
                 color: StudioTheme.gray900,
               ),
-              const SizedBox(width: 8),
-              const Text(
-                'OpenCam',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: StudioTheme.gray900,
-                  letterSpacing: -0.2,
+              if (!ultraCompact) ...[
+                const SizedBox(width: 8),
+                const Text(
+                  'OpenCam',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: StudioTheme.gray900,
+                    letterSpacing: -0.2,
+                  ),
                 ),
-              ),
+              ],
               if (!compact) ...[
                 const SizedBox(width: 12),
                 Container(width: 1, height: 16, color: StudioTheme.borderSubtle),
@@ -254,11 +258,17 @@ class StudioTopBar extends StatelessWidget {
               ] else
                 const Spacer(),
               const SizedBox(width: 8),
+              // Simple | Pro mode switch (Noob-friendly default + Camo-level Pro)
+              _ModeTogglePill(
+                proMode: c.proMode,
+                onChanged: c.setProMode,
+              ),
+              const SizedBox(width: 8),
               if (c.role == AppRole.desktop)
                 _SpectrumHeaderPill(
                   glyph: SpectrumGlyph.broadcast,
                   label: compact
-                      ? (t.vcamActive ? 'VCam On' : 'VCam')
+                      ? 'VCam'
                       : (t.vcamActive ? 'Virtual Cam Live' : 'Virtual Cam'),
                   active: t.vcamActive,
                   activeColor: StudioTheme.positive,
@@ -269,12 +279,12 @@ class StudioTopBar extends StatelessWidget {
                   glyph: SpectrumGlyph.qrScan,
                   label: c.scanningQr
                       ? 'Scanning…'
-                      : (compact ? 'Scan QR' : 'Scan PC Code'),
+                      : (compact ? 'Scan' : 'Scan PC Code'),
                   active: c.scanningQr,
                   activeColor: StudioTheme.blueAccent,
                   onTap: c.toggleQrScan,
                 ),
-              if (c.activeTab != null) ...[
+              if (c.activeTab != null && !compact) ...[
                 const SizedBox(width: 6),
                 _SpectrumQuietIconBtn(
                   glyph: SpectrumGlyph.chevronLeft,
@@ -290,7 +300,76 @@ class StudioTopBar extends StatelessWidget {
   }
 }
 
-/// 1:1 Adobe Spectrum 2 docked side inspector panel (296px).
+class _ModeTogglePill extends StatelessWidget {
+  const _ModeTogglePill({required this.proMode, required this.onChanged});
+  final bool proMode;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 28,
+      decoration: BoxDecoration(
+        color: StudioTheme.gray200,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: StudioTheme.borderControl),
+      ),
+      padding: const EdgeInsets.all(2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _ModeSeg(
+            label: 'Simple',
+            active: !proMode,
+            onTap: () => onChanged(false),
+          ),
+          _ModeSeg(
+            label: 'Pro',
+            active: proMode,
+            onTap: () => onChanged(true),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeSeg extends StatelessWidget {
+  const _ModeSeg({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          color: active ? StudioTheme.blueAccent : Colors.transparent,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active ? StudioTheme.gray900 : StudioTheme.gray700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 1:1 Adobe Spectrum 2 docked side inspector panel (304px).
 class StudioInspectorPanel extends StatelessWidget {
   const StudioInspectorPanel({
     super.key,
@@ -306,7 +385,7 @@ class StudioInspectorPanel extends StatelessWidget {
     if (tab == null) return const SizedBox.shrink();
 
     return Container(
-      width: compact ? double.infinity : 296,
+      width: compact ? double.infinity : 304,
       decoration: BoxDecoration(
         color: StudioTheme.gray100,
         border: Border(
@@ -319,7 +398,7 @@ class StudioInspectorPanel extends StatelessWidget {
         ),
       ),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
         children: [
           switch (tab) {
             StudioTab.connect => _ConnectSection(controller: controller),
@@ -369,12 +448,13 @@ class StudioMobileNav extends StatelessWidget {
             active: c.activeTab == StudioTab.camera,
             onTap: () => c.selectTab(StudioTab.camera),
           ),
-          _MobileNavBtn(
-            glyph: SpectrumGlyph.scopes,
-            label: 'Scopes',
-            active: c.activeTab == StudioTab.scopes,
-            onTap: () => c.selectTab(StudioTab.scopes),
-          ),
+          if (c.proMode)
+            _MobileNavBtn(
+              glyph: SpectrumGlyph.scopes,
+              label: 'Scopes',
+              active: c.activeTab == StudioTab.scopes,
+              onTap: () => c.selectTab(StudioTab.scopes),
+            ),
         ],
       ),
     );
@@ -458,27 +538,29 @@ class _ConnectSectionState extends State<_ConnectSection> {
             expanded: true,
             onTap: c.toggleQrScan,
           ),
-          const SizedBox(height: 16),
-          const _FieldLabel('PC Pairing Link'),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _uriCtrl,
-                  style: const TextStyle(fontSize: 12),
-                  decoration: _spectrumInput('opencam2://...'),
-                  onSubmitted: c.streamToPcUri,
+          if (c.proMode) ...[
+            const SizedBox(height: 16),
+            const _FieldLabel('PC Pairing Link'),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _uriCtrl,
+                    style: const TextStyle(fontSize: 12),
+                    decoration: _spectrumInput('opencam2://...'),
+                    onSubmitted: c.streamToPcUri,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              SpectrumPillButton(
-                label: 'Go',
-                primary: true,
-                onTap: () => c.streamToPcUri(_uriCtrl.text),
-              ),
-            ],
-          ),
+                const SizedBox(width: 6),
+                SpectrumPillButton(
+                  label: 'Go',
+                  primary: true,
+                  onTap: () => c.streamToPcUri(_uriCtrl.text),
+                ),
+              ],
+            ),
+          ],
           if (c.pairingUri.isNotEmpty) ...[
             const SizedBox(height: 18),
             const _FieldLabel('This phone\'s QR code'),
@@ -505,7 +587,7 @@ class _ConnectSectionState extends State<_ConnectSection> {
         const _SpectrumHeader('Connect Phone'),
         const SizedBox(height: 8),
         const Text(
-          'Scan with OpenCam on your phone over Wi-Fi or Tailscale.',
+          'Open OpenCam on your phone and scan this code. Works on Wi-Fi or Tailscale automatically.',
           style: TextStyle(
               fontSize: 12, color: StudioTheme.gray700, height: 1.4),
         ),
@@ -553,7 +635,7 @@ class _ConnectSectionState extends State<_ConnectSection> {
         const SizedBox(height: 16),
         const Divider(height: 1, color: StudioTheme.borderSubtle),
         const SizedBox(height: 14),
-        const _FieldLabel('USB Cable'),
+        const _FieldLabel('USB Cable (Zero-Lag)'),
         const SizedBox(height: 6),
         SpectrumPillButton(
           label: c.env.usbPhone.isNotEmpty
@@ -580,26 +662,28 @@ class _ConnectSectionState extends State<_ConnectSection> {
             ),
           ),
         ],
-        const SizedBox(height: 16),
-        const _FieldLabel('Manual Link'),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _uriCtrl,
-                style: const TextStyle(fontSize: 12),
-                decoration: _spectrumInput('opencam2://host:4938?...'),
-                onSubmitted: c.connectUri,
+        if (c.proMode) ...[
+          const SizedBox(height: 16),
+          const _FieldLabel('Manual Pairing Link'),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _uriCtrl,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: _spectrumInput('opencam2://host:4938?...'),
+                  onSubmitted: c.connectUri,
+                ),
               ),
-            ),
-            const SizedBox(width: 6),
-            SpectrumPillButton(
-              label: 'Join',
-              onTap: () => c.connectUri(_uriCtrl.text),
-            ),
-          ],
-        ),
+              const SizedBox(width: 6),
+              SpectrumPillButton(
+                label: 'Join',
+                onTap: () => c.connectUri(_uriCtrl.text),
+              ),
+            ],
+          ),
+        ],
         if (c.telemetry.lastError.isNotEmpty || c.statusMessage.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
@@ -635,7 +719,7 @@ class _LooksSection extends StatelessWidget {
           'Looks & Shaders',
           trailing: _SpectrumQuietIconBtn(
             glyph: SpectrumGlyph.reset,
-            tooltip: 'Reset all adjustments',
+            tooltip: 'Reset all look parameters',
             onTap: c.resetLook,
           ),
         ),
@@ -662,11 +746,12 @@ class _LooksSection extends StatelessWidget {
         const SizedBox(height: 16),
         const Divider(height: 1, color: StudioTheme.borderSubtle),
         const SizedBox(height: 14),
-        const _FieldLabel('Light & Color'),
+        _FieldLabel(c.proMode ? 'Light & Color' : 'Quick Adjustments'),
         const SizedBox(height: 8),
         _SpectrumSlider(
           label: 'Exposure',
           value: l.exposure,
+          defaultValue: 0.0,
           min: -2.0,
           max: 2.0,
           display:
@@ -674,215 +759,531 @@ class _LooksSection extends StatelessWidget {
           onChanged: (v) => c.updateLook(l.copyWith(exposure: v)),
           onReset: () => c.updateLook(l.copyWith(exposure: 0.0)),
         ),
-        _SpectrumSlider(
-          label: 'Contrast',
-          value: l.contrast,
-          min: 0.5,
-          max: 1.8,
-          display: '${(l.contrast * 100).round()}%',
-          onChanged: (v) => c.updateLook(l.copyWith(contrast: v)),
-          onReset: () => c.updateLook(l.copyWith(contrast: 1.0)),
-        ),
-        _SpectrumSlider(
-          label: 'Saturation',
-          value: l.saturation,
-          min: 0.0,
-          max: 2.0,
-          display: '${(l.saturation * 100).round()}%',
-          onChanged: (v) => c.updateLook(l.copyWith(saturation: v)),
-          onReset: () => c.updateLook(l.copyWith(saturation: 1.0)),
-        ),
+        if (c.proMode) ...[
+          _SpectrumSlider(
+            label: 'Contrast',
+            value: l.contrast,
+            defaultValue: 1.0,
+            min: 0.5,
+            max: 1.8,
+            display: '${(l.contrast * 100).round()}%',
+            onChanged: (v) => c.updateLook(l.copyWith(contrast: v)),
+            onReset: () => c.updateLook(l.copyWith(contrast: 1.0)),
+          ),
+          _SpectrumSlider(
+            label: 'Saturation',
+            value: l.saturation,
+            defaultValue: 1.0,
+            min: 0.0,
+            max: 2.0,
+            display: '${(l.saturation * 100).round()}%',
+            onChanged: (v) => c.updateLook(l.copyWith(saturation: v)),
+            onReset: () => c.updateLook(l.copyWith(saturation: 1.0)),
+          ),
+        ],
         _SpectrumSlider(
           label: 'Temperature',
           value: l.warmth,
+          defaultValue: 0.0,
           min: -1.0,
           max: 1.0,
           display: '${(l.warmth * 100).round()}',
           onChanged: (v) => c.updateLook(l.copyWith(warmth: v)),
           onReset: () => c.updateLook(l.copyWith(warmth: 0.0)),
         ),
-        _SpectrumSlider(
-          label: 'Tint',
-          value: l.tint,
-          min: -1.0,
-          max: 1.0,
-          display: '${(l.tint * 100).round()}',
-          onChanged: (v) => c.updateLook(l.copyWith(tint: v)),
-          onReset: () => c.updateLook(l.copyWith(tint: 0.0)),
-        ),
-        const SizedBox(height: 12),
-        const Divider(height: 1, color: StudioTheme.borderSubtle),
-        const SizedBox(height: 14),
-        const _FieldLabel('Detail & Optics'),
-        const SizedBox(height: 8),
+        if (c.proMode)
+          _SpectrumSlider(
+            label: 'Tint',
+            value: l.tint,
+            defaultValue: 0.0,
+            min: -1.0,
+            max: 1.0,
+            display: '${(l.tint * 100).round()}',
+            onChanged: (v) => c.updateLook(l.copyWith(tint: v)),
+            onReset: () => c.updateLook(l.copyWith(tint: 0.0)),
+          ),
         _SpectrumSlider(
           label: 'Sharpen',
           value: l.sharpen,
+          defaultValue: 0.0,
           min: 0.0,
           max: 1.5,
           display: '${(l.sharpen * 100).round()}%',
           onChanged: (v) => c.updateLook(l.copyWith(sharpen: v)),
           onReset: () => c.updateLook(l.copyWith(sharpen: 0.0)),
         ),
-        _SpectrumSlider(
-          label: 'Vignette',
-          value: l.vignette,
-          min: 0.0,
-          max: 1.0,
-          display: '${(l.vignette * 100).round()}%',
-          onChanged: (v) => c.updateLook(l.copyWith(vignette: v)),
-          onReset: () => c.updateLook(l.copyWith(vignette: 0.0)),
-        ),
-        _SpectrumSlider(
-          label: 'Distortion',
-          value: l.distortion,
-          min: -0.45,
-          max: 0.45,
-          display: '${(l.distortion * 100).round()}',
-          onChanged: (v) => c.updateLook(l.copyWith(distortion: v)),
-          onReset: () => c.updateLook(l.copyWith(distortion: 0.0)),
-        ),
+        if (c.proMode) ...[
+          const SizedBox(height: 10),
+          const Divider(height: 1, color: StudioTheme.borderSubtle),
+          const SizedBox(height: 12),
+          const _FieldLabel('Optics'),
+          const SizedBox(height: 8),
+          _SpectrumSlider(
+            label: 'Vignette',
+            value: l.vignette,
+            defaultValue: 0.0,
+            min: 0.0,
+            max: 1.0,
+            display: '${(l.vignette * 100).round()}%',
+            onChanged: (v) => c.updateLook(l.copyWith(vignette: v)),
+            onReset: () => c.updateLook(l.copyWith(vignette: 0.0)),
+          ),
+          _SpectrumSlider(
+            label: 'Distortion',
+            value: l.distortion,
+            defaultValue: 0.0,
+            min: -0.45,
+            max: 0.45,
+            display: '${(l.distortion * 100).round()}',
+            onChanged: (v) => c.updateLook(l.copyWith(distortion: v)),
+            onReset: () => c.updateLook(l.copyWith(distortion: 0.0)),
+          ),
+        ] else ...[
+          const SizedBox(height: 10),
+          _ProHintCard(
+            text: 'Need Contrast, Saturation, Tint, Vignette & Lens Curve?',
+            onSwitchPro: () => c.setProMode(true),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _CameraSection extends StatelessWidget {
+class _CameraSection extends StatefulWidget {
   const _CameraSection({required this.controller});
   final StudioController controller;
 
   @override
+  State<_CameraSection> createState() => _CameraSectionState();
+}
+
+class _CameraSectionState extends State<_CameraSection> {
+  final _wCtrl = TextEditingController();
+  final _hCtrl = TextEditingController();
+  int _lastW = 0;
+  int _lastH = 0;
+
+  @override
+  void dispose() {
+    _wCtrl.dispose();
+    _hCtrl.dispose();
+    super.dispose();
+  }
+
+  void _syncResControllers(CameraState cam) {
+    if (_lastW != cam.width || _lastH != cam.height) {
+      _lastW = cam.width;
+      _lastH = cam.height;
+      _wCtrl.text = '${cam.width}';
+      _hCtrl.text = '${cam.height}';
+    }
+  }
+
+  void _applyTypedResolution(StudioController c) {
+    final w = int.tryParse(_wCtrl.text.trim());
+    final h = int.tryParse(_hCtrl.text.trim());
+    if (w != null && h != null && w >= 320 && h >= 240) {
+      c.applyCustomResolution(w, h, fullSensor: false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = controller;
+    final c = widget.controller;
     final cam = c.camera;
     final l = c.look;
+    final lenses = c.telemetry.lenses;
+    final activeLens = c.activeLens;
+    _syncResControllers(cam);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _SpectrumHeader('Camera & Codec'),
-        const SizedBox(height: 12),
-        const _FieldLabel('Resolution'),
-        const SizedBox(height: 6),
-        _SpectrumActionGroup<int>(
-          value: cam.height,
-          items: const [
-            (720, '720p'),
-            (1080, '1080p'),
-            (2160, '4K'),
-          ],
-          onSelected: (h) {
-            final w = h == 2160 ? 3840 : (h == 1080 ? 1920 : 1280);
-            c.updateCamera(cam.copyWith(width: w, height: h));
-          },
+        _SpectrumHeader(
+          c.proMode ? 'Camera, Sensor & Codec' : 'Camera & Quality',
+          trailing: _SpectrumQuietIconBtn(
+            glyph: SpectrumGlyph.reset,
+            tooltip: 'Reset all camera settings',
+            onTap: c.resetCamera,
+          ),
         ),
         const SizedBox(height: 12),
-        const _FieldLabel('Frame Rate'),
-        const SizedBox(height: 6),
-        _SpectrumActionGroup<int>(
-          value: cam.fps,
-          items: const [
-            (30, '30 fps'),
-            (60, '60 fps'),
-          ],
-          onSelected: (fps) => c.updateCamera(cam.copyWith(fps: fps)),
-        ),
-        const SizedBox(height: 12),
-        const _FieldLabel('Video Codec'),
-        const SizedBox(height: 6),
-        _SpectrumActionGroup<String>(
-          value: cam.codec,
-          items: const [
-            ('hevc', 'HEVC'),
-            ('av1', 'AV1'),
-            ('h264', 'H.264'),
-          ],
-          onSelected: (codec) => c.updateCamera(cam.copyWith(codec: codec)),
-        ),
-        const SizedBox(height: 16),
-        const Divider(height: 1, color: StudioTheme.borderSubtle),
-        const SizedBox(height: 12),
-        const _FieldLabel('Framing & Sensor'),
-        const SizedBox(height: 6),
+
+        // Lens selector (shown in BOTH Simple & Pro whenever phone/demo exposes lenses)
+        if (lenses.isNotEmpty) ...[
+          Row(
+            children: [
+              const Expanded(child: _FieldLabel('Lens')),
+              if (activeLens != null && activeLens.sensorLabel.isNotEmpty)
+                Text(
+                  'Sensor ${activeLens.sensorLabel}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: StudioTheme.gray600,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: lenses.map((lens) {
+              final selected = lens.id == cam.lensId;
+              return _SpectrumChip(
+                label: lens.label,
+                selected: selected,
+                onTap: () => c.updateCamera(cam.copyWith(lensId: lens.id)),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+        ],
+
+        // Full Sensor Open-Gate Toggle (available right away for everyone!)
         _SpectrumSwitchRow(
-          label: 'Mirror Image',
-          value: l.mirror,
-          onChanged: (v) =>
-              c.updateLook(l.copyWith(mirror: v), clearPreset: false),
-        ),
-        _SpectrumSwitchRow(
-          label: 'Auto Exposure',
-          value: cam.autoExposure,
-          onChanged: (v) => c.updateCamera(cam.copyWith(autoExposure: v)),
-        ),
-        _SpectrumSwitchRow(
-          label: 'Auto Focus',
-          value: cam.autoFocus,
-          onChanged: (v) => c.updateCamera(cam.copyWith(autoFocus: v)),
-        ),
-        _SpectrumSwitchRow(
-          label: 'Camera Torch',
-          value: cam.torch,
-          onChanged: (v) => c.updateCamera(cam.copyWith(torch: v)),
+          label: 'Full Sensor (Uncropped Open Gate)',
+          value: cam.fullSensor,
+          onChanged: c.setFullSensor,
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            const Expanded(
-              child: Text('Rotation',
-                  style: TextStyle(fontSize: 12.5, color: StudioTheme.gray700)),
-            ),
-            SpectrumPillButton(
-              label: '${l.rotationTurns * 90}°',
-              onTap: () => c.updateLook(
-                l.copyWith(rotationTurns: (l.rotationTurns + 1) % 4),
-                clearPreset: false,
+
+        if (!c.proMode) ...[
+          const _FieldLabel('Quality Preset'),
+          const SizedBox(height: 6),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            childAspectRatio: 3.1,
+            children: [
+              _SpectrumTileBtn(
+                label: '1080p HD',
+                selected: !cam.fullSensor && cam.width == 1920 && cam.height == 1080,
+                onTap: () => c.applyCustomResolution(1920, 1080),
               ),
+              _SpectrumTileBtn(
+                label: '4K Ultra',
+                selected: !cam.fullSensor && cam.width == 3840 && cam.height == 2160,
+                onTap: () => c.applyCustomResolution(3840, 2160),
+              ),
+              _SpectrumTileBtn(
+                label: '4:3 Studio',
+                selected: !cam.fullSensor && cam.width == 1920 && cam.height == 1440,
+                onTap: () => c.applyCustomResolution(1920, 1440),
+              ),
+              _SpectrumTileBtn(
+                label: '9:16 Vertical',
+                selected: !cam.fullSensor && cam.width == 1080 && cam.height == 1920,
+                onTap: () => c.applyCustomResolution(1080, 1920),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, color: StudioTheme.borderSubtle),
+          const SizedBox(height: 10),
+          _SpectrumSwitchRow(
+            label: 'Mirror Image',
+            value: l.mirror,
+            onChanged: (v) =>
+                c.updateLook(l.copyWith(mirror: v), clearPreset: false),
+          ),
+          _SpectrumSwitchRow(
+            label: 'Camera Torch',
+            value: cam.torch,
+            onChanged: (v) => c.updateCamera(cam.copyWith(torch: v)),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Rotation',
+                    style:
+                        TextStyle(fontSize: 12.5, color: StudioTheme.gray800)),
+              ),
+              SpectrumPillButton(
+                label: '${l.rotationTurns * 90}°',
+                onTap: () => c.updateLook(
+                  l.copyWith(rotationTurns: (l.rotationTurns + 1) % 4),
+                  clearPreset: false,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _SpectrumSlider(
+            label: 'Zoom',
+            value: cam.zoom,
+            defaultValue: 1.0,
+            min: 1.0,
+            max: (activeLens?.maxZoom ?? 8.0).clamp(2.0, 12.0),
+            display: '${cam.zoom.toStringAsFixed(1)}×',
+            onChanged: (v) => c.updateCamera(cam.copyWith(zoom: v)),
+            onReset: () => c.updateCamera(cam.copyWith(zoom: 1.0)),
+          ),
+          const SizedBox(height: 10),
+          _ProHintCard(
+            text: 'Need custom W×H resolutions, sensor modes, AV1/HEVC, bitrate & manual ISO/Shutter?',
+            onSwitchPro: () => c.setProMode(true),
+          ),
+        ] else ...[
+          // PRO MODE — full Camo-grade sensor, custom resolution, codec & manual exposure
+          const _FieldLabel('Resolution Presets'),
+          const SizedBox(height: 6),
+          _SpectrumActionGroup<String>(
+            value: cam.fullSensor ? 'full' : '${cam.width}x${cam.height}',
+            items: const [
+              ('1280x720', '720p'),
+              ('1920x1080', '1080p'),
+              ('2560x1440', '1440p'),
+              ('3840x2160', '4K'),
+            ],
+            onSelected: (v) {
+              final parts = v.split('x');
+              c.applyCustomResolution(
+                int.parse(parts[0]),
+                int.parse(parts[1]),
+                fullSensor: false,
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _SpectrumChip(
+                label: '4:3 Open Gate',
+                selected:
+                    cam.fullSensor || (cam.width == 1920 && cam.height == 1440),
+                onTap: () => c.setFullSensor(true),
+              ),
+              _SpectrumChip(
+                label: '9:16 Vertical',
+                selected:
+                    !cam.fullSensor && cam.width == 1080 && cam.height == 1920,
+                onTap: () => c.applyCustomResolution(1080, 1920),
+              ),
+              _SpectrumChip(
+                label: '1:1 Square',
+                selected:
+                    !cam.fullSensor && cam.width == 1080 && cam.height == 1080,
+                onTap: () => c.applyCustomResolution(1080, 1080),
+              ),
+            ],
+          ),
+
+          // Real Sensor Modes reported by active lens
+          if (activeLens != null && activeLens.supportedSizes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const _FieldLabel('Sensor Native Resolutions'),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: activeLens.supportedSizes.map((sz) {
+                final selected =
+                    !cam.fullSensor && cam.width == sz.$1 && cam.height == sz.$2;
+                return _SpectrumChip(
+                  label: '${sz.$1}×${sz.$2}',
+                  selected: selected,
+                  onTap: () =>
+                      c.applyCustomResolution(sz.$1, sz.$2, fullSensor: false),
+                );
+              }).toList(),
             ),
           ],
-        ),
-        const SizedBox(height: 14),
-        _SpectrumSlider(
-          label: 'Zoom',
-          value: cam.zoom,
-          min: 1.0,
-          max: 8.0,
-          display: '${cam.zoom.toStringAsFixed(1)}×',
-          onChanged: (v) => c.updateCamera(cam.copyWith(zoom: v)),
-          onReset: () => c.updateCamera(cam.copyWith(zoom: 1.0)),
-        ),
-        _SpectrumSlider(
-          label: 'ISO',
-          value: cam.iso.toDouble(),
-          min: 50,
-          max: 3200,
-          display: cam.autoExposure ? 'Auto' : '${cam.iso}',
-          onChanged: (v) => c.updateCamera(
-              cam.copyWith(autoExposure: false, iso: v.round())),
-          onReset: () => c.updateCamera(cam.copyWith(autoExposure: true)),
-        ),
-        _SpectrumSlider(
-          label: 'Shutter',
-          value: cam.shutterUs.toDouble(),
-          min: 500,
-          max: 33333,
-          display: cam.autoExposure
-              ? 'Auto'
-              : '1/${(1000000 / cam.shutterUs).round()}s',
-          onChanged: (v) => c.updateCamera(
-              cam.copyWith(autoExposure: false, shutterUs: v.round())),
-          onReset: () => c.updateCamera(cam.copyWith(autoExposure: true)),
-        ),
-        _SpectrumSlider(
-          label: 'Focus',
-          value: cam.focusDistance,
-          min: 0.0,
-          max: 10.0,
-          display:
-              cam.autoFocus ? 'AF' : '${cam.focusDistance.toStringAsFixed(1)} D',
-          onChanged: (v) =>
-              c.updateCamera(cam.copyWith(autoFocus: false, focusDistance: v)),
-          onReset: () => c.updateCamera(cam.copyWith(autoFocus: true)),
-        ),
+
+          // Custom W × H input
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Expanded(child: _FieldLabel('Custom Resolution (W × H)')),
+              _ParamResetBtn(
+                modified: cam.fullSensor || cam.width != 1920 || cam.height != 1080,
+                tooltip: 'Reset resolution to 1920×1080',
+                onReset: () => c.applyCustomResolution(1920, 1080, fullSensor: false),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _wCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                  decoration: _spectrumInput('Width'),
+                  onSubmitted: (_) => _applyTypedResolution(c),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6),
+                child: Text('×',
+                    style: TextStyle(fontSize: 13, color: StudioTheme.gray600)),
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _hCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                  decoration: _spectrumInput('Height'),
+                  onSubmitted: (_) => _applyTypedResolution(c),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SpectrumPillButton(
+                label: 'Apply',
+                onTap: () => _applyTypedResolution(c),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+          const _FieldLabel('Frame Rate'),
+          const SizedBox(height: 6),
+          _SpectrumActionGroup<int>(
+            value: cam.fps,
+            items: const [
+              (30, '30 fps'),
+              (60, '60 fps'),
+            ],
+            onSelected: (fps) => c.updateCamera(cam.copyWith(fps: fps)),
+          ),
+          const SizedBox(height: 12),
+          const _FieldLabel('Video Codec'),
+          const SizedBox(height: 6),
+          _SpectrumActionGroup<String>(
+            value: cam.codec,
+            items: const [
+              ('hevc', 'HEVC'),
+              ('av1', 'AV1'),
+              ('h264', 'H.264'),
+            ],
+            onSelected: (codec) => c.updateCamera(cam.copyWith(codec: codec)),
+          ),
+          const SizedBox(height: 10),
+          _SpectrumSlider(
+            label: 'Bitrate',
+            value: cam.bitrateKbps / 1000.0,
+            defaultValue: 14.0,
+            min: 2.0,
+            max: 50.0,
+            display: '${(cam.bitrateKbps / 1000.0).round()} Mbps',
+            onChanged: (v) =>
+                c.updateCamera(cam.copyWith(bitrateKbps: (v * 1000).round())),
+            onReset: () => c.updateCamera(cam.copyWith(bitrateKbps: 14000)),
+          ),
+
+          const SizedBox(height: 12),
+          const Divider(height: 1, color: StudioTheme.borderSubtle),
+          const SizedBox(height: 12),
+          const _FieldLabel('Framing & Sensor Controls'),
+          const SizedBox(height: 6),
+          _SpectrumSwitchRow(
+            label: 'Mirror Image',
+            value: l.mirror,
+            onChanged: (v) =>
+                c.updateLook(l.copyWith(mirror: v), clearPreset: false),
+          ),
+          _SpectrumSwitchRow(
+            label: 'Auto Exposure',
+            value: cam.autoExposure,
+            onChanged: (v) => c.updateCamera(cam.copyWith(autoExposure: v)),
+          ),
+          _SpectrumSwitchRow(
+            label: 'Auto Focus',
+            value: cam.autoFocus,
+            onChanged: (v) => c.updateCamera(cam.copyWith(autoFocus: v)),
+          ),
+          _SpectrumSwitchRow(
+            label: 'Camera Torch',
+            value: cam.torch,
+            onChanged: (v) => c.updateCamera(cam.copyWith(torch: v)),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Rotation',
+                    style:
+                        TextStyle(fontSize: 12.5, color: StudioTheme.gray800)),
+              ),
+              SpectrumPillButton(
+                label: '${l.rotationTurns * 90}°',
+                onTap: () => c.updateLook(
+                  l.copyWith(rotationTurns: (l.rotationTurns + 1) % 4),
+                  clearPreset: false,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _SpectrumSlider(
+            label: 'Zoom',
+            value: cam.zoom,
+            defaultValue: 1.0,
+            min: 1.0,
+            max: (activeLens?.maxZoom ?? 8.0).clamp(2.0, 12.0),
+            display: '${cam.zoom.toStringAsFixed(1)}×',
+            onChanged: (v) => c.updateCamera(cam.copyWith(zoom: v)),
+            onReset: () => c.updateCamera(cam.copyWith(zoom: 1.0)),
+          ),
+          _SpectrumSlider(
+            label: 'ISO',
+            value: cam.iso.toDouble(),
+            defaultValue: 200.0,
+            isModified: !cam.autoExposure,
+            min: 50,
+            max: 3200,
+            display: cam.autoExposure ? 'Auto' : '${cam.iso}',
+            onChanged: (v) => c.updateCamera(
+                cam.copyWith(autoExposure: false, iso: v.round())),
+            onReset: () =>
+                c.updateCamera(cam.copyWith(autoExposure: true, iso: 200)),
+          ),
+          _SpectrumSlider(
+            label: 'Shutter',
+            value: cam.shutterUs.toDouble(),
+            defaultValue: 16666.0,
+            isModified: !cam.autoExposure,
+            min: 500,
+            max: 33333,
+            display: cam.autoExposure
+                ? 'Auto'
+                : '1/${(1000000 / cam.shutterUs).round()}s',
+            onChanged: (v) => c.updateCamera(
+                cam.copyWith(autoExposure: false, shutterUs: v.round())),
+            onReset: () => c.updateCamera(
+                cam.copyWith(autoExposure: true, shutterUs: 16666)),
+          ),
+          _SpectrumSlider(
+            label: 'Focus',
+            value: cam.focusDistance,
+            defaultValue: 0.0,
+            isModified: !cam.autoFocus,
+            min: 0.0,
+            max: 10.0,
+            display: cam.autoFocus
+                ? 'AF'
+                : '${cam.focusDistance.toStringAsFixed(1)} D',
+            onChanged: (v) => c.updateCamera(
+                cam.copyWith(autoFocus: false, focusDistance: v)),
+            onReset: () => c.updateCamera(
+                cam.copyWith(autoFocus: true, focusDistance: 0.0)),
+          ),
+        ],
       ],
     );
   }
@@ -1033,6 +1434,43 @@ class _OutputSection extends StatelessWidget {
   }
 }
 
+class _ProHintCard extends StatelessWidget {
+  const _ProHintCard({required this.text, required this.onSwitchPro});
+  final String text;
+  final VoidCallback onSwitchPro;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: StudioTheme.gray75,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: StudioTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            text,
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: StudioTheme.gray700,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 8),
+          SpectrumPillButton(
+            label: 'Switch to Pro Controls',
+            onTap: onSwitchPro,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Adobe Spectrum 2 section title with hairline bottom rule.
 class _SpectrumHeader extends StatelessWidget {
   const _SpectrumHeader(this.title, {this.trailing});
@@ -1083,28 +1521,70 @@ class _FieldLabel extends StatelessWidget {
       );
 }
 
-/// Authentic Adobe Spectrum 2 slider: top label + tabular readout + thin 2px track + hollow ring thumb.
+class _ParamResetBtn extends StatelessWidget {
+  const _ParamResetBtn({
+    required this.modified,
+    required this.tooltip,
+    required this.onReset,
+  });
+
+  final bool modified;
+  final String tooltip;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        hoverColor: StudioTheme.gray200,
+        onTap: onReset,
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: Center(
+            child: SpectrumIcon(
+              SpectrumGlyph.reset,
+              size: 12.5,
+              color: modified
+                  ? StudioTheme.gray800
+                  : StudioTheme.gray500.withValues(alpha: 0.45),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Authentic Adobe Spectrum 2 slider with visible per-parameter Reset icon.
 class _SpectrumSlider extends StatelessWidget {
   const _SpectrumSlider({
     required this.label,
     required this.value,
+    required this.defaultValue,
     required this.min,
     required this.max,
     required this.display,
     required this.onChanged,
     required this.onReset,
+    this.isModified,
   });
 
   final String label;
   final double value;
+  final double defaultValue;
   final double min;
   final double max;
   final String display;
   final ValueChanged<double> onChanged;
   final VoidCallback onReset;
+  final bool? isModified;
 
   @override
   Widget build(BuildContext context) {
+    final modified = isModified ?? (value - defaultValue).abs() > 0.005;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(
@@ -1125,12 +1605,20 @@ class _SpectrumSlider extends StatelessWidget {
                 onDoubleTap: onReset,
                 child: Text(
                   display,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
-                    color: StudioTheme.gray800,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                    fontWeight: modified ? FontWeight.w600 : FontWeight.w400,
+                    color:
+                        modified ? StudioTheme.gray900 : StudioTheme.gray700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+              ),
+              const SizedBox(width: 4),
+              _ParamResetBtn(
+                modified: modified,
+                tooltip: 'Reset $label',
+                onReset: onReset,
               ),
             ],
           ),
@@ -1174,8 +1662,7 @@ class _SpectrumActionGroup<T> extends StatelessWidget {
       child: Row(
         children: [
           for (var i = 0; i < items.length; i++) ...[
-            if (i > 0)
-              Container(width: 1, color: StudioTheme.borderControl),
+            if (i > 0) Container(width: 1, color: StudioTheme.borderControl),
             Expanded(
               child: InkWell(
                 onTap: () => onSelected(items[i].$1),
@@ -1203,6 +1690,90 @@ class _SpectrumActionGroup<T> extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _SpectrumChip extends StatelessWidget {
+  const _SpectrumChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? StudioTheme.blueAccent : StudioTheme.gray200,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(
+            color: selected
+                ? StudioTheme.blueAccentHover
+                : StudioTheme.borderControl,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            color: selected ? StudioTheme.gray900 : StudioTheme.gray800,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpectrumTileBtn extends StatelessWidget {
+  const _SpectrumTileBtn({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(5),
+      onTap: onTap,
+      child: Container(
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: selected ? StudioTheme.blueAccent : StudioTheme.gray200,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: selected
+                ? StudioTheme.blueAccentHover
+                : StudioTheme.borderControl,
+          ),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? StudioTheme.gray900 : StudioTheme.gray800,
+          ),
+        ),
       ),
     );
   }
@@ -1356,9 +1927,8 @@ class SpectrumPillButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        hoverColor: primary
-            ? StudioTheme.blueAccentHover
-            : StudioTheme.gray200,
+        hoverColor:
+            primary ? StudioTheme.blueAccentHover : StudioTheme.gray200,
         onTap: onTap,
         child: Container(
           height: 32,

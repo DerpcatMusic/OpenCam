@@ -158,6 +158,33 @@ pub unsafe extern "C" fn opencam_set_look(handle: EngineHandle, look: *const Loo
     }));
 }
 
+/// Register local phone lens & native sensor capabilities (JSON array of `LensInfo`).
+///
+/// # Safety
+/// `handle` must be valid and `json_ptr` must be a valid NUL-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn opencam_set_lenses_json(
+    handle: EngineHandle,
+    json_ptr: *const c_char,
+) -> i32 {
+    if handle.is_null() {
+        return -1;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Validated non-null `Engine` handle.
+        let engine = unsafe { &*handle };
+        let json = cstr_to_str(json_ptr);
+        match serde_json::from_str(json) {
+            Ok(lenses) => {
+                engine.set_local_lenses(lenses);
+                0
+            }
+            Err(_) => -1,
+        }
+    }))
+    .unwrap_or(-1)
+}
+
 /// Update camera settings from a JSON string. Returns `0` on success, `-1` on error.
 ///
 /// # Safety
@@ -468,7 +495,7 @@ pub unsafe extern "C" fn opencam_start_demo(handle: EngineHandle, width: u32, he
     let _ = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Validated non-null `Engine` handle.
         let engine = unsafe { &*handle };
-        engine.start_studio_preview(width.clamp(160, 1920), height.clamp(90, 1080));
+        engine.start_studio_preview(width.clamp(160, 3840) & !1, height.clamp(90, 2160) & !1);
     }));
 }
 

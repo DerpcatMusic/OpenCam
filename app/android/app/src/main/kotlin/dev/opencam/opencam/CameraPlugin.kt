@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.ImageFormat
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.media.ImageReader
 import android.media.MediaCodec
@@ -16,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.util.Size
 import android.view.Surface
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -31,14 +33,12 @@ import io.flutter.view.TextureRegistry
 import java.util.EnumMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 /**
  * Native Android Camera2 + Hardware MediaCodec (HEVC / AV1 / H.264) capture plugin
- * with an embedded offline ZXing QR scanner for instant PC pairing.
- *
- * Preview flows Camera2 -> Flutter SurfaceTexture (zero-copy GPU).
- * Video flows Camera2 -> hardware MediaCodec input Surface -> Rust QUIC/USB via JNI.
- * Optional QR frames flow Camera2 -> 640x360 YUV ImageReader (sampled at 4 Hz only while scanning).
+ * with full-sensor open-gate resolution support, multi-lens switching, custom
+ * resolution negotiation, and an embedded offline ZXing QR scanner.
  */
 class CameraPlugin(
     private val activity: Activity,
@@ -86,6 +86,7 @@ class CameraPlugin(
     private var captureSession: CameraCaptureSession? = null
     private var previewBuilder: CaptureRequest.Builder? = null
     private var encoder: MediaCodec? = null
+
     @Volatile
     private var engineHandle: Long = 0L
     @Volatile
@@ -95,13 +96,18 @@ class CameraPlugin(
     private var lastQrAttemptMs = 0L
     private var qrLumaBuf = ByteArray(QR_WIDTH * QR_HEIGHT)
     private val qrDecoder = QRCodeReader()
-    private val qrHints: Map<DecodeHintType, Any> = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java).apply {
-        put(DecodeHintType.POSSIBLE_FORMATS, listOf(BarcodeFormat.QR_CODE))
-        put(DecodeHintType.TRY_HARDER, true)
-    }
+    private val qrHints: Map<DecodeHintType, Any> =
+        EnumMap<DecodeHintType, Any>(DecodeHintType::class.java).apply {
+            put(DecodeHintType.POSSIBLE_FORMATS, listOf(BarcodeFormat.QR_CODE))
+            put(DecodeHintType.TRY_HARDER, true)
+        }
 
-    private var width = 1280
-    private var height = 720
+    private var requestedLensId = "0"
+    private var reqWidth = 1920
+    private var reqHeight = 1080
+    private var fullSensor = false
+    private var actualWidth = 1920
+    private var actualHeight = 1080
     private var fps = 60
     private var bitrateBps = 14_000_000
     private var codecName = "hevc"
@@ -110,10 +116,15 @@ class CameraPlugin(
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "getLenses" -> {
+                result.success(enumerateLenses())
+            }
             "start" -> {
                 engineHandle = (call.argument<Number>("handle")?.toLong()) ?: 0L
-                width = (call.argument<Number>("width")?.toInt()) ?: 1280
-                height = (call.argument<Number>("height")?.toInt()) ?: 720
+                requestedLensId = call.argument<String>("lensId") ?: requestedLensId
+                reqWidth = (call.argument<Number>("width")?.toInt()) ?: 1920
+                reqHeight = (call.argument<Number>("height")?.toInt()) ?: 1080
+                fullSensor = call.argument<Boolean>("fullSensor") ?: false
                 fps = (call.argument<Number>("fps")?.toInt()) ?: 60
                 bitrateBps = ((call.argument<Number>("bitrateKbps")?.toInt()) ?: 14_000) * 1000
                 codecName = (call.argument<String>("codec") ?: "hevc").lowercase()
@@ -141,17 +152,23 @@ class CameraPlugin(
                 result.success(qrScanEnabled)
             }
             "update" -> {
-                val nextW = (call.argument<Number>("width")?.toInt()) ?: width
-                val nextH = (call.argument<Number>("height")?.toInt()) ?: height
+                val nextLens = call.argument<String>("lensId") ?: requestedLensId
+                val nextW = (call.argument<Number>("width")?.toInt()) ?: reqWidth
+                val nextH = (call.argument<Number>("height")?.toInt()) ?: reqHeight
+                val nextFull = call.argument<Boolean>("fullSensor") ?: fullSensor
                 val nextFps = (call.argument<Number>("fps")?.toInt()) ?: fps
                 val nextCodec = (call.argument<String>("codec") ?: codecName).lowercase()
                 val nextBitrate = ((call.argument<Number>("bitrateKbps")?.toInt())
                     ?: (bitrateBps / 1000)) * 1000
 
-                val needsRestart = (nextW != width || nextH != height ||
+                val needsRestart = (nextLens != requestedLensId ||
+                    nextW != reqWidth || nextH != reqHeight ||
+                    nextFull != fullSensor ||
                     nextFps != fps || nextCodec != codecName || nextBitrate != bitrateBps)
-                width = nextW
-                height = nextH
+                requestedLensId = nextLens
+                reqWidth = nextW
+                reqHeight = nextH
+                fullSensor = nextFull
                 fps = nextFps
                 codecName = nextCodec
                 bitrateBps = nextBitrate
@@ -174,7 +191,88 @@ class CameraPlugin(
         }
     }
 
-    private fun resolveEncoder(preferred: String): Pair<String, Int> {
+    private fun enumerateLenses(): List<Map<String, Any>> {
+        val mgr = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val raw = mutableListOf<Map<String, Any>>()
+        val backFocals = mutableListOf<Pair<String, Float>>()
+
+        for (id in mgr.cameraIdList) {
+            try {
+                val chars = mgr.getCameraCharacteristics(id)
+                val facingInt = chars.get(CameraCharacteristics.LENS_FACING)
+                if (facingInt == CameraCharacteristics.LENS_FACING_BACK) {
+                    val f = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                        ?.firstOrNull() ?: 4.0f
+                    backFocals.add(id to f)
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        val sortedBack = backFocals.sortedBy { it.second }.map { it.first }
+
+        for (id in mgr.cameraIdList) {
+            try {
+                val chars = mgr.getCameraCharacteristics(id)
+                val facingInt = chars.get(CameraCharacteristics.LENS_FACING)
+                val facing = when (facingInt) {
+                    CameraCharacteristics.LENS_FACING_FRONT -> "front"
+                    CameraCharacteristics.LENS_FACING_BACK -> "back"
+                    else -> "external"
+                }
+                val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                    ?.firstOrNull() ?: 4.0f
+                val maxZoom = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM)
+                    ?.coerceAtLeast(1.0f) ?: 4.0f
+                val activeRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                val sensorW = activeRect?.width() ?: 1920
+                val sensorH = activeRect?.height() ?: 1080
+                val maxFps = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                    ?.maxOfOrNull { it.upper }?.coerceIn(30, 120) ?: 60
+
+                val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                val sizes = (map?.getOutputSizes(MediaCodec::class.java)
+                    ?: map?.getOutputSizes(SurfaceTexture::class.java)
+                    ?: emptyArray())
+                    .filter { it.width >= 640 && it.height >= 480 && it.width % 2 == 0 && it.height % 2 == 0 }
+                    .distinctBy { it.width to it.height }
+                    .sortedByDescending { it.width.toLong() * it.height.toLong() }
+                    .take(14)
+                    .map { listOf(it.width, it.height) }
+
+                val label = when (facing) {
+                    "front" -> "Front"
+                    "external" -> "External $id"
+                    else -> {
+                        val idx = sortedBack.indexOf(id)
+                        when {
+                            sortedBack.size <= 1 -> "Wide"
+                            idx == 0 && sortedBack.size >= 2 -> "Ultra-Wide"
+                            idx == sortedBack.lastIndex && sortedBack.size >= 3 -> "Telephoto"
+                            else -> "Wide"
+                        }
+                    }
+                }
+
+                raw.add(
+                    mapOf(
+                        "id" to id,
+                        "label" to label,
+                        "facing" to facing,
+                        "focalMm" to focal.toDouble(),
+                        "maxZoom" to maxZoom.toDouble(),
+                        "sensorWidth" to sensorW,
+                        "sensorHeight" to sensorH,
+                        "maxFps" to maxFps,
+                        "supportedSizes" to sizes,
+                    ),
+                )
+            } catch (_: Throwable) {
+            }
+        }
+        return raw
+    }
+
+    private fun resolveEncoder(preferred: String): Triple<String, Int, MediaCodecInfo.VideoCapabilities?> {
         val candidates: List<Pair<String, Int>> = when (preferred) {
             "av1" -> listOf(
                 MediaFormat.MIMETYPE_VIDEO_AV1 to CODEC_AV1,
@@ -189,20 +287,69 @@ class CameraPlugin(
         }
         val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
         for ((mime, id) in candidates) {
-            val hasHw = infos.any { info ->
+            val match = infos.firstOrNull { info ->
                 info.isEncoder &&
                     info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
                     (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || info.isHardwareAccelerated)
             }
-            if (hasHw) return mime to id
+            if (match != null) {
+                val caps = try {
+                    match.getCapabilitiesForType(mime).videoCapabilities
+                } catch (_: Throwable) {
+                    null
+                }
+                return Triple(mime, id, caps)
+            }
         }
-        return MediaFormat.MIMETYPE_VIDEO_AVC to CODEC_H264
+        return Triple(MediaFormat.MIMETYPE_VIDEO_AVC, CODEC_H264, null)
+    }
+
+    private fun resolveCaptureSize(
+        mgr: CameraManager,
+        cameraId: String,
+        videoCaps: MediaCodecInfo.VideoCapabilities?,
+    ): Size {
+        val chars = mgr.getCameraCharacteristics(cameraId)
+        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val activeRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val rawSizes = (map?.getOutputSizes(MediaCodec::class.java)
+            ?: map?.getOutputSizes(SurfaceTexture::class.java)
+            ?: arrayOf(Size(1920, 1080)))
+            .filter { it.width >= 320 && it.height >= 240 && it.width % 2 == 0 && it.height % 2 == 0 }
+
+        val supported = rawSizes.filter { s ->
+            videoCaps == null || videoCaps.isSizeSupported(s.width, s.height)
+        }.ifEmpty { rawSizes }
+
+        if (supported.isEmpty()) {
+            return Size(reqWidth.coerceIn(320, 3840) and -2, reqHeight.coerceIn(240, 2160) and -2)
+        }
+
+        if (fullSensor) {
+            val sensorAspect = if (activeRect != null && activeRect.height() > 0) {
+                activeRect.width().toDouble() / activeRect.height().toDouble()
+            } else {
+                4.0 / 3.0
+            }
+            val nativeAspectSizes = supported.filter { s ->
+                val aspect = s.width.toDouble() / s.height.toDouble()
+                abs(aspect - sensorAspect) <= 0.06
+            }
+            val pool = nativeAspectSizes.ifEmpty { supported }
+            return pool.maxByOrNull { it.width.toLong() * it.height.toLong() } ?: supported.first()
+        }
+
+        // Exact match if supported; otherwise nearest hardware-supported sensor size.
+        return supported.minByOrNull { s ->
+            abs(s.width - reqWidth) + abs(s.height - reqHeight)
+        } ?: supported.first()
     }
 
     private fun createQrReader(h: Handler): ImageReader {
         val reader = ImageReader.newInstance(QR_WIDTH, QR_HEIGHT, ImageFormat.YUV_420_888, 2)
         reader.setOnImageAvailableListener({ r ->
-            val img = try { r.acquireLatestImage() } catch (_: Throwable) { null } ?: return@setOnImageAvailableListener
+            val img = try { r.acquireLatestImage() } catch (_: Throwable) { null }
+                ?: return@setOnImageAvailableListener
             try {
                 if (!qrScanEnabled || stopping) return@setOnImageAvailableListener
                 val now = SystemClock.elapsedRealtime()
@@ -230,14 +377,7 @@ class CameraPlugin(
                 }
 
                 val source = PlanarYUVLuminanceSource(
-                    qrLumaBuf,
-                    w,
-                    hPx,
-                    0,
-                    0,
-                    w,
-                    hPx,
-                    false,
+                    qrLumaBuf, w, hPx, 0, 0, w, hPx, false,
                 )
                 val decoded = try {
                     qrDecoder.decode(BinaryBitmap(HybridBinarizer(source)), qrHints)?.text
@@ -267,10 +407,17 @@ class CameraPlugin(
         engineHandle = savedHandle
 
         val mgr = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val cameraId = mgr.cameraIdList.firstOrNull { id ->
-            mgr.getCameraCharacteristics(id)
-                .get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
-        } ?: mgr.cameraIdList.firstOrNull() ?: return null
+        val cameraId = mgr.cameraIdList.firstOrNull { it == requestedLensId }
+            ?: mgr.cameraIdList.firstOrNull { id ->
+                mgr.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            } ?: mgr.cameraIdList.firstOrNull() ?: return null
+
+        val (mime, codecId, videoCaps) = resolveEncoder(codecName)
+        activeCodecId = codecId
+        val chosen = resolveCaptureSize(mgr, cameraId, videoCaps)
+        actualWidth = chosen.width
+        actualHeight = chosen.height
 
         stopping = false
         val t = HandlerThread("opencam-camera").apply { start() }
@@ -279,11 +426,11 @@ class CameraPlugin(
         handler = h
 
         val entry = textures.createSurfaceTexture()
-        entry.surfaceTexture().setDefaultBufferSize(width, height)
+        entry.surfaceTexture().setDefaultBufferSize(actualWidth, actualHeight)
         textureEntry = entry
         val prevSurface = Surface(entry.surfaceTexture())
         previewSurface = prevSurface
-        val encSurface = startEncoder()
+        val encSurface = startEncoder(mime, actualWidth, actualHeight)
         encoderSurface = encSurface
         val reader = createQrReader(h)
         qrReader = reader
@@ -327,11 +474,9 @@ class CameraPlugin(
         return entry.id()
     }
 
-    private fun startEncoder(): Surface? {
-        val (mime, codecId) = resolveEncoder(codecName)
-        activeCodecId = codecId
+    private fun startEncoder(mime: String, encW: Int, encH: Int): Surface? {
         return try {
-            val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+            val format = MediaFormat.createVideoFormat(mime, encW, encH).apply {
                 setInteger(
                     MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
@@ -366,8 +511,8 @@ class CameraPlugin(
                                     nativePushFrame(
                                         handle,
                                         activeCodecId,
-                                        width,
-                                        height,
+                                        encW,
+                                        encH,
                                         0,
                                         key,
                                         info.presentationTimeUs,
@@ -406,7 +551,7 @@ class CameraPlugin(
             if (torch) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val zoom = (call.argument<Number>("zoom")?.toFloat() ?: 1.0f).coerceIn(1.0f, 8.0f)
+            val zoom = (call.argument<Number>("zoom")?.toFloat() ?: 1.0f).coerceIn(1.0f, 12.0f)
             builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
         }
         val autoExposure = call.argument<Boolean>("autoExposure") ?: true

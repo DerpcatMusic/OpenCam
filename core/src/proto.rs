@@ -212,6 +212,9 @@ pub struct CameraSettings {
     pub auto_focus: bool,
     pub focus_distance: f32,
     pub stabilization: bool,
+    /// When true, stream the lens's full uncropped open-gate sensor aspect/resolution.
+    #[serde(default)]
+    pub full_sensor: bool,
 }
 
 impl Default for CameraSettings {
@@ -221,7 +224,7 @@ impl Default for CameraSettings {
             width: 1920,
             height: 1080,
             fps: 60,
-            codec: Codec::H264,
+            codec: Codec::Hevc,
             bitrate_kbps: 14_000,
             zoom: 1.0,
             torch: false,
@@ -231,11 +234,12 @@ impl Default for CameraSettings {
             auto_focus: true,
             focus_distance: 0.0,
             stabilization: true,
+            full_sensor: false,
         }
     }
 }
 
-/// Lens metadata advertised by the phone camera engine.
+/// Lens & native sensor metadata advertised by the phone camera engine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LensInfo {
@@ -244,6 +248,14 @@ pub struct LensInfo {
     pub facing: String,
     pub focal_mm: f32,
     pub max_zoom: f32,
+    #[serde(default)]
+    pub sensor_width: u32,
+    #[serde(default)]
+    pub sensor_height: u32,
+    #[serde(default)]
+    pub max_fps: u32,
+    #[serde(default)]
+    pub supported_sizes: Vec<[u32; 2]>,
 }
 
 /// Control messages sent over the prioritized QUIC bidirectional stream.
@@ -294,6 +306,10 @@ pub struct Telemetry {
     pub vcam_active: bool,
     pub vcam_device: String,
     pub last_error: String,
+    #[serde(default)]
+    pub lenses: Vec<LensInfo>,
+    #[serde(default)]
+    pub active_settings: Option<CameraSettings>,
 }
 
 /// Discovered OpenCam v2 peer on LAN / Tailscale / USB.

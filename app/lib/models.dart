@@ -125,6 +125,69 @@ const kLookPresets = <LookPreset>[
   ),
 ];
 
+/// Camera lens & native sensor capability advertised by the phone.
+class LensInfo {
+  const LensInfo({
+    required this.id,
+    required this.label,
+    required this.facing,
+    this.focalMm = 24.0,
+    this.maxZoom = 8.0,
+    this.sensorWidth = 0,
+    this.sensorHeight = 0,
+    this.maxFps = 60,
+    this.supportedSizes = const [],
+  });
+
+  final String id;
+  final String label;
+  final String facing;
+  final double focalMm;
+  final double maxZoom;
+  final int sensorWidth;
+  final int sensorHeight;
+  final int maxFps;
+  final List<(int, int)> supportedSizes;
+
+  String get sensorLabel =>
+      (sensorWidth > 0 && sensorHeight > 0) ? '$sensorWidth×$sensorHeight' : '';
+
+  factory LensInfo.fromJson(Map<String, dynamic> m) {
+    final rawSizes = (m['supportedSizes'] as List<dynamic>?) ?? const [];
+    final parsed = <(int, int)>[];
+    for (final item in rawSizes) {
+      if (item is List && item.length >= 2) {
+        final w = (item[0] as num?)?.toInt() ?? 0;
+        final h = (item[1] as num?)?.toInt() ?? 0;
+        if (w > 0 && h > 0) parsed.add((w, h));
+      }
+    }
+    return LensInfo(
+      id: (m['id'] ?? '0').toString(),
+      label: (m['label'] ?? 'Camera').toString(),
+      facing: (m['facing'] ?? 'back').toString(),
+      focalMm: (m['focalMm'] as num?)?.toDouble() ?? 24.0,
+      maxZoom: (m['maxZoom'] as num?)?.toDouble() ?? 8.0,
+      sensorWidth: (m['sensorWidth'] as num?)?.toInt() ?? 0,
+      sensorHeight: (m['sensorHeight'] as num?)?.toInt() ?? 0,
+      maxFps: (m['maxFps'] as num?)?.toInt() ?? 60,
+      supportedSizes: parsed,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'facing': facing,
+        'focalMm': focalMm,
+        'maxZoom': maxZoom,
+        'sensorWidth': sensorWidth,
+        'sensorHeight': sensorHeight,
+        'maxFps': maxFps,
+        'supportedSizes': supportedSizes.map((s) => [s.$1, s.$2]).toList(),
+      };
+}
+
 /// Camera capture settings sent over the QUIC control channel.
 class CameraState {
   const CameraState({
@@ -142,6 +205,7 @@ class CameraState {
     this.autoFocus = true,
     this.focusDistance = 0.0,
     this.stabilization = true,
+    this.fullSensor = false,
   });
 
   final String lensId;
@@ -158,6 +222,7 @@ class CameraState {
   final bool autoFocus;
   final double focusDistance;
   final bool stabilization;
+  final bool fullSensor;
 
   CameraState copyWith({
     String? lensId,
@@ -174,6 +239,7 @@ class CameraState {
     bool? autoFocus,
     double? focusDistance,
     bool? stabilization,
+    bool? fullSensor,
   }) =>
       CameraState(
         lensId: lensId ?? this.lensId,
@@ -190,9 +256,28 @@ class CameraState {
         autoFocus: autoFocus ?? this.autoFocus,
         focusDistance: focusDistance ?? this.focusDistance,
         stabilization: stabilization ?? this.stabilization,
+        fullSensor: fullSensor ?? this.fullSensor,
       );
 
-  String toJsonString() => jsonEncode({
+  factory CameraState.fromJson(Map<String, dynamic> m) => CameraState(
+        lensId: (m['lensId'] ?? '0').toString(),
+        width: (m['width'] as num?)?.toInt() ?? 1920,
+        height: (m['height'] as num?)?.toInt() ?? 1080,
+        fps: (m['fps'] as num?)?.toInt() ?? 60,
+        codec: (m['codec'] ?? 'hevc').toString(),
+        bitrateKbps: (m['bitrateKbps'] as num?)?.toInt() ?? 14000,
+        zoom: (m['zoom'] as num?)?.toDouble() ?? 1.0,
+        torch: m['torch'] == true,
+        autoExposure: m['autoExposure'] != false,
+        iso: (m['iso'] as num?)?.toInt() ?? 200,
+        shutterUs: (m['shutterUs'] as num?)?.toInt() ?? 16666,
+        autoFocus: m['autoFocus'] != false,
+        focusDistance: (m['focusDistance'] as num?)?.toDouble() ?? 0.0,
+        stabilization: m['stabilization'] != false,
+        fullSensor: m['fullSensor'] == true,
+      );
+
+  Map<String, dynamic> toMap() => {
         'lensId': lensId,
         'width': width,
         'height': height,
@@ -207,7 +292,10 @@ class CameraState {
         'autoFocus': autoFocus,
         'focusDistance': focusDistance,
         'stabilization': stabilization,
-      });
+        'fullSensor': fullSensor,
+      };
+
+  String toJsonString() => jsonEncode(toMap());
 }
 
 /// Live telemetry snapshot from `opencam-core`.
@@ -228,6 +316,8 @@ class TelemetryState {
     this.vcamActive = false,
     this.vcamDevice = '',
     this.lastError = '',
+    this.lenses = const [],
+    this.activeSettings,
   });
 
   final bool connected;
@@ -245,24 +335,38 @@ class TelemetryState {
   final bool vcamActive;
   final String vcamDevice;
   final String lastError;
+  final List<LensInfo> lenses;
+  final CameraState? activeSettings;
 
-  factory TelemetryState.fromJson(Map<String, dynamic> m) => TelemetryState(
-        connected: m['connected'] == true,
-        mode: (m['mode'] ?? 'idle') as String,
-        peerName: (m['peerName'] ?? '') as String,
-        peerAddr: (m['peerAddr'] ?? '') as String,
-        width: (m['width'] as num?)?.toInt() ?? 0,
-        height: (m['height'] as num?)?.toInt() ?? 0,
-        fps: (m['fps'] as num?)?.toDouble() ?? 0,
-        rttMs: (m['rttMs'] as num?)?.toDouble() ?? 0,
-        bitrateMbps: (m['bitrateMbps'] as num?)?.toDouble() ?? 0,
-        framesReceived: (m['framesReceived'] as num?)?.toInt() ?? 0,
-        framesDropped: (m['framesDropped'] as num?)?.toInt() ?? 0,
-        gpuBackend: (m['gpuBackend'] ?? '') as String,
-        vcamActive: m['vcamActive'] == true,
-        vcamDevice: (m['vcamDevice'] ?? '') as String,
-        lastError: (m['lastError'] ?? '') as String,
-      );
+  factory TelemetryState.fromJson(Map<String, dynamic> m) {
+    final rawLenses = (m['lenses'] as List<dynamic>?) ?? const [];
+    final lenses = rawLenses
+        .whereType<Map<String, dynamic>>()
+        .map(LensInfo.fromJson)
+        .toList();
+    final rawSettings = m['activeSettings'];
+    return TelemetryState(
+      connected: m['connected'] == true,
+      mode: (m['mode'] ?? 'idle') as String,
+      peerName: (m['peerName'] ?? '') as String,
+      peerAddr: (m['peerAddr'] ?? '') as String,
+      width: (m['width'] as num?)?.toInt() ?? 0,
+      height: (m['height'] as num?)?.toInt() ?? 0,
+      fps: (m['fps'] as num?)?.toDouble() ?? 0,
+      rttMs: (m['rttMs'] as num?)?.toDouble() ?? 0,
+      bitrateMbps: (m['bitrateMbps'] as num?)?.toDouble() ?? 0,
+      framesReceived: (m['framesReceived'] as num?)?.toInt() ?? 0,
+      framesDropped: (m['framesDropped'] as num?)?.toInt() ?? 0,
+      gpuBackend: (m['gpuBackend'] ?? '') as String,
+      vcamActive: m['vcamActive'] == true,
+      vcamDevice: (m['vcamDevice'] ?? '') as String,
+      lastError: (m['lastError'] ?? '') as String,
+      lenses: lenses,
+      activeSettings: rawSettings is Map<String, dynamic>
+          ? CameraState.fromJson(rawSettings)
+          : null,
+    );
+  }
 }
 
 class DiscoveredPeer {

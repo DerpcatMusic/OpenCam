@@ -18,8 +18,8 @@ use crate::discover::{
 };
 use crate::gpu::ShaderPipeline;
 use crate::proto::{
-    CameraSettings, Codec, ControlMessage, DEFAULT_PORT, DiscoveredPeer, FrameHeader, LookParams,
-    Telemetry, flags,
+    CameraSettings, Codec, ControlMessage, DEFAULT_PORT, DiscoveredPeer, FrameHeader, LensInfo,
+    LookParams, Telemetry, flags,
 };
 use crate::quic::{
     Identity, bind_server, connect_client, parse_addr, read_control, recv_video_frame,
@@ -77,6 +77,7 @@ pub struct Engine {
     discovery: Discovery,
     look: Arc<RwLock<LookParams>>,
     settings: Arc<RwLock<CameraSettings>>,
+    local_lenses: Arc<RwLock<Vec<LensInfo>>>,
     telemetry: Arc<Mutex<Telemetry>>,
     frame: Arc<Mutex<FrameBuffer>>,
     frame_seq: Arc<AtomicU64>,
@@ -121,6 +122,7 @@ impl Engine {
             discovery,
             look: Arc::new(RwLock::new(LookParams::default())),
             settings: Arc::new(RwLock::new(CameraSettings::default())),
+            local_lenses: Arc::new(RwLock::new(Vec::new())),
             telemetry: Arc::new(Mutex::new(telemetry)),
             frame: Arc::new(Mutex::new(FrameBuffer::default())),
             frame_seq: Arc::new(AtomicU64::new(0)),
@@ -164,6 +166,12 @@ impl Engine {
     #[must_use]
     pub fn look(&self) -> LookParams {
         *self.look.read().expect("look lock poisoned")
+    }
+
+    /// Update local phone lens/sensor capabilities advertised to desktop over QUIC `Hello`.
+    pub fn set_local_lenses(&self, lenses: Vec<LensInfo>) {
+        *self.local_lenses.write().expect("lenses lock poisoned") = lenses.clone();
+        self.telemetry.lock().expect("telemetry lock").lenses = lenses;
     }
 
     /// Update camera capture settings and push them over the QUIC control channel.
@@ -479,8 +487,18 @@ impl Engine {
                                     let rtt_ms = now_micros().saturating_sub(sent_us) as f32 / 1000.0;
                                     tele_ctrl.lock().expect("telemetry lock").rtt_ms = rtt_ms;
                                 }
-                                Ok(ControlMessage::Hello { device_name, .. }) => {
-                                    tele_ctrl.lock().expect("telemetry lock").peer_name = device_name;
+                                Ok(ControlMessage::Hello {
+                                    device_name,
+                                    lenses,
+                                    settings,
+                                    ..
+                                }) => {
+                                    let mut t = tele_ctrl.lock().expect("telemetry lock");
+                                    t.peer_name = device_name;
+                                    if !lenses.is_empty() {
+                                        t.lenses = lenses;
+                                    }
+                                    t.active_settings = Some(settings);
                                 }
                                 Ok(_) => {}
                                 Err(_) => break,
@@ -620,8 +638,18 @@ impl Engine {
                                             let rtt_ms = now_micros().saturating_sub(sent_us) as f32 / 1000.0;
                                             tele_ctrl.lock().expect("tele lock").rtt_ms = rtt_ms;
                                         }
-                                        Ok(ControlMessage::Hello { device_name, .. }) => {
-                                            tele_ctrl.lock().expect("tele lock").peer_name = device_name;
+                                        Ok(ControlMessage::Hello {
+                                            device_name,
+                                            lenses,
+                                            settings,
+                                            ..
+                                        }) => {
+                                            let mut t = tele_ctrl.lock().expect("tele lock");
+                                            t.peer_name = device_name;
+                                            if !lenses.is_empty() {
+                                                t.lenses = lenses;
+                                            }
+                                            t.active_settings = Some(settings);
                                         }
                                         Ok(_) => {}
                                         Err(_) => break,
@@ -708,6 +736,7 @@ impl Engine {
 
         let telemetry = Arc::clone(&self.telemetry);
         let settings = Arc::clone(&self.settings);
+        let local_lenses = Arc::clone(&self.local_lenses);
         let look = Arc::clone(&self.look);
         let name = device_name.to_owned();
         let global_stop = Arc::clone(&self.stop_flag);
@@ -759,17 +788,20 @@ impl Engine {
 
             let conn_c = conn.clone();
             let settings_c = Arc::clone(&settings);
+            let lenses_c = Arc::clone(&local_lenses);
+            let tele_c = Arc::clone(&telemetry);
             let look_c = Arc::clone(&look);
             let name_c = name.clone();
             tokio::spawn(async move {
                 if let Ok((mut send, mut recv)) = conn_c.open_bi().await {
                     let init_s = settings_c.read().expect("settings lock").clone();
+                    let init_l = lenses_c.read().expect("lenses lock").clone();
                     let _ = write_control(
                         &mut send,
                         &ControlMessage::Hello {
                             device_name: name_c,
                             token: link.token,
-                            lenses: Vec::new(),
+                            lenses: init_l,
                             settings: init_s,
                         },
                     )
@@ -781,7 +813,8 @@ impl Engine {
                                     .await;
                             }
                             ControlMessage::UpdateSettings { settings: next } => {
-                                *settings_c.write().expect("settings lock") = next;
+                                *settings_c.write().expect("settings lock") = next.clone();
+                                tele_c.lock().expect("tele lock").active_settings = Some(next);
                             }
                             ControlMessage::UpdateLook { look: next } => {
                                 *look_c.write().expect("look lock") = next;
@@ -836,6 +869,7 @@ impl Engine {
         let telemetry = Arc::clone(&self.telemetry);
         let name = device_name.to_owned();
         let settings = Arc::clone(&self.settings);
+        let local_lenses = Arc::clone(&self.local_lenses);
         let look = Arc::clone(&self.look);
         let global_stop = Arc::clone(&self.stop_flag);
 
@@ -944,17 +978,19 @@ impl Engine {
                 let active_c = Arc::clone(&active_conn);
                 let tele_c = Arc::clone(&telemetry);
                 let settings_c = Arc::clone(&settings);
+                let lenses_c = Arc::clone(&local_lenses);
                 let look_c = Arc::clone(&look);
                 let name_c = name.clone();
                 tokio::spawn(async move {
                     if let Ok((mut send, mut recv)) = conn_c.accept_bi().await {
                         let initial_settings = settings_c.read().expect("settings lock").clone();
+                        let init_lenses = lenses_c.read().expect("lenses lock").clone();
                         let _ = write_control(
                             &mut send,
                             &ControlMessage::Hello {
                                 device_name: name_c,
                                 token: String::new(),
-                                lenses: Vec::new(),
+                                lenses: init_lenses,
                                 settings: initial_settings,
                             },
                         )
@@ -967,7 +1003,8 @@ impl Engine {
                                             .await;
                                 }
                                 ControlMessage::UpdateSettings { settings: next } => {
-                                    *settings_c.write().expect("settings lock") = next;
+                                    *settings_c.write().expect("settings lock") = next.clone();
+                                    tele_c.lock().expect("tele lock").active_settings = Some(next);
                                 }
                                 ControlMessage::UpdateLook { look: next } => {
                                     *look_c.write().expect("look lock") = next;
@@ -1018,7 +1055,7 @@ impl Engine {
     }
 
     /// Start an animated 60fps synthetic studio feed running through the real WGSL GPU shader pipeline.
-    /// Useful for calibrating Looks/Shaders/Virtual-Camera before pairing a physical phone.
+    /// Dynamically reflects live custom resolutions and full-sensor 4:3 open-gate mode.
     pub fn start_studio_preview(&self, width: u32, height: u32) {
         self.disconnect();
         let stop = Arc::new(AtomicBool::new(false));
@@ -1029,12 +1066,73 @@ impl Engine {
         });
 
         let look = Arc::clone(&self.look);
+        let settings = Arc::clone(&self.settings);
         let telemetry = Arc::clone(&self.telemetry);
         let frame = Arc::clone(&self.frame);
         let frame_seq = Arc::clone(&self.frame_seq);
         let notify = Arc::clone(&self.notify);
         let vcam = Arc::clone(&self.vcam);
         let global_stop = Arc::clone(&self.stop_flag);
+
+        {
+            let mut s = settings.write().expect("settings lock");
+            s.width = width;
+            s.height = height;
+        }
+
+        let demo_lenses = vec![
+            LensInfo {
+                id: "0".into(),
+                label: "Wide 24mm".into(),
+                facing: "back".into(),
+                focal_mm: 24.0,
+                max_zoom: 8.0,
+                sensor_width: 4032,
+                sensor_height: 3024,
+                max_fps: 60,
+                supported_sizes: vec![
+                    [4032, 3024],
+                    [3840, 2160],
+                    [2560, 1440],
+                    [1920, 1440],
+                    [1920, 1080],
+                    [1280, 720],
+                ],
+            },
+            LensInfo {
+                id: "2".into(),
+                label: "Ultra-Wide 13mm".into(),
+                facing: "back".into(),
+                focal_mm: 13.0,
+                max_zoom: 4.0,
+                sensor_width: 4000,
+                sensor_height: 3000,
+                max_fps: 60,
+                supported_sizes: vec![[4000, 3000], [3840, 2160], [1920, 1080], [1280, 720]],
+            },
+            LensInfo {
+                id: "3".into(),
+                label: "Telephoto 77mm".into(),
+                facing: "back".into(),
+                focal_mm: 77.0,
+                max_zoom: 12.0,
+                sensor_width: 4000,
+                sensor_height: 3000,
+                max_fps: 60,
+                supported_sizes: vec![[4000, 3000], [3840, 2160], [1920, 1080], [1280, 720]],
+            },
+            LensInfo {
+                id: "1".into(),
+                label: "Front 22mm".into(),
+                facing: "front".into(),
+                focal_mm: 22.0,
+                max_zoom: 4.0,
+                sensor_width: 3264,
+                sensor_height: 2448,
+                max_fps: 60,
+                supported_sizes: vec![[3264, 2448], [1920, 1440], [1920, 1080], [1280, 720]],
+            },
+        ];
 
         {
             let mut t = telemetry.lock().expect("tele lock");
@@ -1045,6 +1143,7 @@ impl Engine {
             t.width = width;
             t.height = height;
             t.rtt_ms = 0.2;
+            t.lenses = demo_lenses;
             t.last_error.clear();
         }
 
@@ -1052,7 +1151,9 @@ impl Engine {
             .name("opencam-demo".into())
             .spawn(move || {
                 let mut pipeline = ShaderPipeline::new();
-                let mut raw = vec![0u8; (width * height * 4) as usize];
+                let mut cur_w = width;
+                let mut cur_h = height;
+                let mut raw = vec![0u8; (cur_w * cur_h * 4) as usize];
                 let mut graded = Vec::new();
                 let start = Instant::now();
                 let mut win_start = Instant::now();
@@ -1060,29 +1161,56 @@ impl Engine {
 
                 while !stop.load(Ordering::Acquire) && !global_stop.load(Ordering::Acquire) {
                     let tick_start = Instant::now();
+                    let cur_settings = settings.read().expect("settings lock").clone();
+                    // Demo caps synthetic CPU chart rendering to 1920px longest side while
+                    // preserving exact requested aspect ratio (including 4:3 full-sensor open gate).
+                    let (req_w, req_h) = if cur_settings.full_sensor {
+                        (1440u32, 1080u32)
+                    } else {
+                        let rw = cur_settings.width.clamp(160, 3840) & !1;
+                        let rh = cur_settings.height.clamp(90, 2160) & !1;
+                        if rw > 1920 || rh > 1920 {
+                            let scale = 1920.0 / (rw.max(rh) as f32);
+                            (
+                                ((rw as f32 * scale) as u32).clamp(160, 1920) & !1,
+                                ((rh as f32 * scale) as u32).clamp(90, 1920) & !1,
+                            )
+                        } else {
+                            (rw, rh)
+                        }
+                    };
+                    if req_w != cur_w || req_h != cur_h {
+                        cur_w = req_w;
+                        cur_h = req_h;
+                        raw.resize((cur_w * cur_h * 4) as usize, 0);
+                    }
+
                     let t = start.elapsed().as_secs_f32();
-                    render_studio_chart(&mut raw, width, height, t);
+                    render_studio_chart(&mut raw, cur_w, cur_h, t);
 
                     let current_look = *look.read().expect("look lock");
                     if let Ok((ow, oh)) =
-                        pipeline.process_into(&raw, width, height, &current_look, &mut graded)
+                        pipeline.process_into(&raw, cur_w, cur_h, &current_look, &mut graded)
                     {
                         publish_frame(&frame, &frame_seq, &notify, &vcam, &graded, ow, oh);
                         win_frames += 1;
                         let dt = win_start.elapsed().as_secs_f32();
-                        if dt >= 0.5 {
+                        if dt >= 0.5 || cur_w != width || cur_h != height {
                             let mut tele = telemetry.lock().expect("tele lock");
                             tele.width = ow;
                             tele.height = oh;
-                            tele.fps = win_frames as f32 / dt;
-                            tele.frames_received += u64::from(win_frames);
-                            win_start = Instant::now();
-                            win_frames = 0;
+                            if dt >= 0.5 {
+                                tele.fps = win_frames as f32 / dt;
+                                tele.frames_received += u64::from(win_frames);
+                                win_start = Instant::now();
+                                win_frames = 0;
+                            }
                         }
                     }
 
+                    let target_us = 1_000_000 / u64::from(cur_settings.fps.clamp(15, 60));
                     let elapsed = tick_start.elapsed();
-                    if let Some(rem) = Duration::from_micros(16_667).checked_sub(elapsed) {
+                    if let Some(rem) = Duration::from_micros(target_us).checked_sub(elapsed) {
                         thread::sleep(rem);
                     }
                 }
@@ -1293,6 +1421,22 @@ mod tests {
         let fb = engine.frame_lock().lock().expect("frame lock");
         assert_eq!((fb.width, fb.height), (320, 180));
         assert_eq!(fb.rgba.len(), 320 * 180 * 4);
+        drop(fb);
+
+        // Verify live custom resolution & full-sensor 4:3 open-gate switching.
+        let mut s = engine.settings();
+        s.full_sensor = true;
+        engine.set_settings(s);
+        for _ in 0..80 {
+            let fb = engine.frame_lock().lock().expect("frame lock");
+            if (fb.width, fb.height) == (1440, 1080) {
+                break;
+            }
+            drop(fb);
+            thread::sleep(Duration::from_millis(15));
+        }
+        let fb = engine.frame_lock().lock().expect("frame lock");
+        assert_eq!((fb.width, fb.height), (1440, 1080));
         drop(fb);
         engine.disconnect();
     }
