@@ -1,110 +1,85 @@
-<div align="center">
+<p align="center">
+  <img src="assets/opencam-512.png" width="136" height="136" alt="OpenCam Icon" />
+</p>
 
-<img src="assets/opencam.svg" width="120" alt="OpenCam icon">
-
-# OpenCam
-
-**Turn your Android phone into a pro webcam. Free, open source, no accounts, no cloud.**
-
-Phone-grade sensor, full manual camera controls, GPU effects, and a virtual camera for OBS, Zoom, Meet and the browser. Over USB, Wi-Fi, or **mobile data via Tailscale**.
-
-[![Release](https://img.shields.io/github/v/release/DerpcatMusic/OpenCam?style=flat-square)](https://github.com/DerpcatMusic/OpenCam/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/DerpcatMusic/OpenCam/build.yml?style=flat-square)](https://github.com/DerpcatMusic/OpenCam/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-![Rust](https://img.shields.io/badge/desktop-Rust-orange?style=flat-square)
-![Android 11+](https://img.shields.io/badge/android-11%2B-3ddc84?style=flat-square)
-![Platforms](https://img.shields.io/badge/linux%20%C2%B7%20windows%20%C2%B7%20macOS-lightgrey?style=flat-square)
-
-[**Download**](https://github.com/DerpcatMusic/OpenCam/releases) · [Quick start](#quick-start) · [Features](#features) · [Docs](docs/technical.md)
-
-<img src="docs/desktop.png" alt="OpenCam desktop app" width="860">
-
-</div>
-
-## Why OpenCam
-
-Your phone camera is better than any webcam. Existing apps lock the good parts behind subscriptions, watermarks or closed source. OpenCam doesn't.
-
-- **Scan and go.** The PC shows a QR code, the phone scans it, you press Accept. No typing IPs.
-- **Works anywhere.** USB, same Wi-Fi, or over mobile data through [Tailscale](https://tailscale.com). No relay server, no VPS.
-- **Real camera controls.** ISO, shutter, focus, zoom, white balance, lens switching, torch, stabilization, straight from Camera2.
-- **Fun image controls.** Hue, saturation, contrast, sharpen, stretch/lens distortion and person-aware background blur, on the phone GPU or the PC GPU.
-- **Follows your phone.** Rotate the phone and the picture rotates with it.
-- **Secure by design.** Pinned TLS certificate, per-session token, optional PBKDF2 password. Nothing leaves your network.
-- **Fast.** Hardware H.264/HEVC with low-latency encoder hints, bounded queues that drop frames instead of piling up lag, automatic reconnect.
-- **Open.** MIT licensed. Rust desktop app, native Java Android app.
-
-## Quick start
-
-1. **Phone:** install the APK from [Releases](https://github.com/DerpcatMusic/OpenCam/releases) and grant camera permission.
-2. **PC:** download the package for your OS from Releases and run it. On Linux: `python3 install-desktop.py --desktop`.
-3. **Pair:** in the desktop **Connection** panel press **Pair with QR code**, then on the phone choose **Connection → Scan code from computer**, and press **Accept** on the PC.
-4. **Use it:** pick **OpenCam** as the camera in OBS, Zoom, Meet or your browser (needs a virtual-camera driver, see below).
-
-Prefer cables? Enable USB debugging and press **USB**. Prefer no pairing? Phones on the same Wi-Fi are discovered automatically.
-
-### Mobile data with Tailscale
-
-Install [Tailscale](https://tailscale.com) on both devices and sign in to the same tailnet. Pair with the QR code as above; the phone advertises its Tailscale address automatically. End-to-end encrypted, no port forwarding, no cloud relay of ours.
-
-### Virtual camera
-
-| OS | What to install |
-| --- | --- |
-| Linux | `v4l2loopback` and `ffmpeg`, then `sudo modprobe v4l2loopback card_label=OpenCam exclusive_caps=1` |
-| Windows | [Unity Capture](https://github.com/schellingb/UnityCapture) |
-| macOS 13+ | OBS 30+ with its Camera Extension activated |
-
-## Features
-
-| | |
-| --- | --- |
-| **Camera** | Every lens Android exposes, resolution and FPS you can type or search, any advertised frame rate (not capped at 30) |
-| **Exposure** | Auto/manual ISO and shutter, exposure compensation and lock, shutter-angle presets |
-| **Focus and color** | Continuous AF or manual diopters, zoom, white balance presets and gains, hue, saturation, contrast, sharpen |
-| **Effects** | Stretch, lens distortion, rotate/mirror, aspect fit/crop, person-segmentation background blur, on phone or PC GPU (Vulkan, DirectX 12, Metal) |
-| **Quick tab** | Torch, processing and the controls you reach for most, one tap away on the phone |
-| **Transport** | Hardware H.264/HEVC, or uncompressed YUV420/RGBA; built-in benchmark picks the best for your link |
-| **Photo** | RAW DNG capture, transferred and checksum-verified |
-| **Reliability** | Auto-reconnect, last-phone memory, watchdogs, frame dropping over buffering |
-
-## How it compares
-
-| | OpenCam | Iriun | Camo |
-| --- | :---: | :---: | :---: |
-| Open source | yes | no | no |
-| Free, no watermark | yes | tiers | tiers |
-| Linux desktop app | yes | yes | no |
-| Mobile data (Tailscale) | yes | no | no |
-| QR pairing | yes | yes | yes |
-| Audio | not yet | yes | yes |
-| iPhone | not yet | yes | yes |
-
-Based on public documentation and our own [analysis](docs/competitors.md). We have **not** benchmarked latency against either product yet; help welcome, see the [benchmark plan](docs/competitors.md#what-must-be-measured-or-built-before-superiority-claims).
-
-## Status and roadmap
-
-Early but working: built and used on Linux with a real phone; Windows and macOS packages build in CI but need more hands-on testing.
-
-- [ ] Audio streaming
-- [ ] Background streaming (foreground service)
-- [ ] iPhone companion
-- [ ] Desktop hardware decode and zero-copy output
-- [ ] Bundled, signed virtual-camera drivers
-- [ ] Recording, LUTs, scenes
-
-## Contributing
-
-Issues, device reports and PRs are very welcome. Phone model plus a camera report (`opencam-camera-report.json`) makes bugs much easier to fix. Build instructions and the full technical reference live in [docs/technical.md](docs/technical.md).
-
-If OpenCam is useful to you, a ⭐ helps others find it.
+<h1 align="center">OpenCam</h1>
 
 <p align="center">
-  <a href="https://www.patreon.com/derpcatmusic">
-    <img src=".github/support-derpcat.svg" alt="Support on Patreon" width="420">
+  <strong>Open-source, studio-grade phone-to-PC webcam.</strong><br/>
+  Zero cloud. Zero accounts. Instant QR scan or USB. Built on Rust + Flutter + WGSL GPU shaders.
+</p>
+
+<p align="center">
+  <a href="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml">
+    <img src="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
+  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest">
+    <img src="https://img.shields.io/github/v/release/DerpcatMusic/OpenCam?label=Download&color=2680EB" alt="Latest Release" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-2D9D78" alt="MIT License" />
   </a>
 </p>
 
+---
+
+## Download
+
+Grab the latest prebuilt binary for your OS from **[GitHub Releases](https://github.com/DerpcatMusic/OpenCam/releases/latest)**:
+
+| Platform | Binary | Install |
+| --- | --- | --- |
+| **Windows (x64)** | `OpenCam-windows-x86_64.zip` | Unzip and double-click `opencam.exe` |
+| **macOS (Apple Silicon)** | `OpenCam-macos-arm64.dmg` | Open DMG and drag **OpenCam** to Applications |
+| **Linux (x64)** | `OpenCam-linux-x86_64.tar.gz` | Extract and run `./install-desktop.sh` (or `./opencam`) |
+| **Android (ARM64)** | `OpenCam-android-arm64.apk` | Install APK on your phone |
+
+---
+
+## 3-Step Quick Start (No IP Typing Required)
+
+1. **Open OpenCam on your PC** — a scannable QR code appears immediately (carrying both your Wi-Fi LAN and Tailscale addresses).
+2. **Open OpenCam on your phone** — tap **Scan PC Code** (or plug in a USB cable and click **Connect USB Phone** on PC).
+3. **Click Virtual Cam** — pick **OpenCam** in OBS, Zoom, Discord, Google Meet, or any browser.
+
+---
+
+## Why OpenCam
+
+- **Simple by default, Pro on demand:** Start in **Simple** mode (1-click presets, quality tiles, mirror/zoom, instant virtual cam) or flip the top-bar toggle to **Pro** for Camo-grade manual studio controls.
+- **Full-Sensor Open Gate & Custom Resolutions:** Stream your phone's full uncropped sensor (`4:3` open gate), pick any native lens (`Ultra-Wide`, `Wide`, `Telephoto`, `Front`) and native Camera2 sensor mode, or type any custom `W × H` resolution (`9:16`, `1:1`, `1440p`, `4K`).
+- **HEVC, AV1 & H.264 over QUIC (TLS 1.3):** Pinned ECDSA SHA-256 certificates, zero TCP head-of-line blocking, 0-RTT reconnect, automatic LAN + Tailscale + USB (`adb forward`) transport.
+- **Real-Time WGSL GPU Shaders:** Single-pass Vulkan / Metal / DX12 compute grading (Exposure, Contrast, Saturation, Temperature, Tint, Sharpen, Vignette, Lens Distortion, Focus Peaking, Zebra 92%) with per-parameter reset buttons and instant presets.
+- **Native Zero-Copy Performance:** Shared Rust engine (`core/`) bound directly via lean `dart:ffi` + native GPU texture bridges (`FlPixelBufferTexture` on Linux, `CVPixelBuffer` Metal on macOS, `PixelBufferTexture` on Windows, Camera2 `SurfaceTexture` + hardware `MediaCodec` + JNI on Android).
+
+---
+
+## Build from Source
+
+### Prerequisites
+- Rust (`stable`), Flutter (`stable`), and FFmpeg dev libraries (`libavcodec`, `libavformat`, `libavutil`, `libswscale`, `libclang`).
+
+### Linux Desktop
+```bash
+cargo build -p opencam-core --release
+mkdir -p app/linux/libs && cp target/release/libopencam_core.so app/linux/libs/
+cd app && flutter build linux --release
+cd .. && bash scripts/install-linux.sh
+```
+
+### Android (ARM64 APK)
+```bash
+rustup target add aarch64-linux-android
+bash scripts/build-android.sh
+```
+
+### Linux Virtual Camera (One-Time)
+```bash
+sudo modprobe v4l2loopback card_label=OpenCam exclusive_caps=1
+```
+
+---
+
 ## License
 
-MIT. Third-party components keep their own licenses, see [docs/technical.md](docs/technical.md#zeron-toolkit-and-source-reuse).
+MIT — see [LICENSE](LICENSE).
