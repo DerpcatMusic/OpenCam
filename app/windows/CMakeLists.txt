@@ -87,10 +87,10 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
-# Bundle Rust core DLL when built into windows/libs/opencam_core.dll.
-set(OPENCAM_CORE_DLL "${CMAKE_CURRENT_SOURCE_DIR}/libs/opencam_core.dll")
-if(EXISTS "${OPENCAM_CORE_DLL}")
-  install(FILES "${OPENCAM_CORE_DLL}"
+# Bundle Rust core DLL and any FFmpeg runtime DLLs placed in windows/libs/.
+file(GLOB OPENCAM_WINDOWS_DLLS "${CMAKE_CURRENT_SOURCE_DIR}/libs/*.dll")
+if(OPENCAM_WINDOWS_DLLS)
+  install(FILES ${OPENCAM_WINDOWS_DLLS}
     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()

@@ -1,0 +1,254 @@
+name: Release Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional tag name for artifact labeling (leave empty for CI snapshot)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux desktop & FFmpeg dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libclang-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Rust core (libopencam_core.so)
+        run: |
+          cargo build -p opencam-core --release
+          mkdir -p app/linux/libs
+          cp target/release/libopencam_core.so app/linux/libs/libopencam_core.so
+
+      - name: Build Flutter Linux release bundle
+        working-directory: app
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+          flutter build linux --release
+
+      - name: Package OpenCam-linux-x86_64.tar.gz
+        run: |
+          mkdir -p dist/OpenCam-linux-x86_64
+          cp -a app/build/linux/x64/release/bundle/. dist/OpenCam-linux-x86_64/
+          cp assets/opencam.svg assets/opencam-512.png dist/OpenCam-linux-x86_64/
+          cat > dist/OpenCam-linux-x86_64/install-desktop.sh << 'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          INSTALL_DIR="$HOME/.local/share/opencam"
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" \
+                   "$HOME/.local/share/icons/hicolor/scalable/apps" \
+                   "$HOME/.local/share/icons/hicolor/512x512/apps"
+          rm -rf "$INSTALL_DIR"
+          cp -a "$DIR" "$INSTALL_DIR"
+          ln -sf "$INSTALL_DIR/opencam" "$HOME/.local/bin/opencam"
+          cp "$DIR/opencam.svg" "$HOME/.local/share/icons/hicolor/scalable/apps/dev.opencam.opencam.svg"
+          cp "$DIR/opencam-512.png" "$HOME/.local/share/icons/hicolor/512x512/apps/dev.opencam.opencam.png"
+          cat > "$HOME/.local/share/applications/dev.opencam.opencam.desktop" << DESK
+          [Desktop Entry]
+          Type=Application
+          Name=OpenCam
+          Comment=Cross-platform studio phone-to-PC webcam
+          Exec=$HOME/.local/bin/opencam
+          Icon=dev.opencam.opencam
+          Terminal=false
+          Categories=AudioVideo;Video;Photography;
+          StartupWMClass=dev.opencam.opencam
+          DESK
+          chmod +x "$HOME/.local/share/applications/dev.opencam.opencam.desktop"
+          command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" || true
+          echo "Installed OpenCam -> $HOME/.local/bin/opencam"
+          EOF
+          chmod +x dist/OpenCam-linux-x86_64/install-desktop.sh
+          tar -C dist -czf dist/OpenCam-linux-x86_64.tar.gz OpenCam-linux-x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenCam-linux-x86_64
+          path: dist/OpenCam-linux-x86_64.tar.gz
+
+  build-windows:
+    name: Windows (x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Download FFmpeg 7.1 shared dev SDK for Windows
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-shared-7.1.zip"
+          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
+          Expand-Archive -Path ffmpeg.zip -DestinationPath C:\ffmpeg-sdk
+          $dir = (Get-ChildItem C:\ffmpeg-sdk -Directory | Select-Object -First 1).FullName
+          "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          if (Test-Path "C:\Program Files\LLVM\bin") {
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+
+      - name: Build Rust core (opencam_core.dll)
+        shell: pwsh
+        run: |
+          cargo build -p opencam-core --release
+          New-Item -ItemType Directory -Force -Path app\windows\libs | Out-Null
+          Copy-Item target\release\opencam_core.dll app\windows\libs\opencam_core.dll
+          Copy-Item "$env:FFMPEG_DIR\bin\*.dll" app\windows\libs\
+
+      - name: Build Flutter Windows release
+        working-directory: app
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+          flutter build windows --release
+
+      - name: Package OpenCam-windows-x86_64.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item app\windows\libs\*.dll app\build\windows\x64\runner\Release\ -Force
+          Compress-Archive -Path app\build\windows\x64\runner\Release\* -DestinationPath dist\OpenCam-windows-x86_64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenCam-windows-x86_64
+          path: dist/OpenCam-windows-x86_64.zip
+
+  build-macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install FFmpeg via Homebrew
+        run: |
+          brew install ffmpeg pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Rust core (libopencam_core.dylib)
+        run: cargo build -p opencam-core --release
+
+      - name: Build Flutter macOS release
+        working-directory: app
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get
+          flutter build macos --release
+
+      - name: Embed libopencam_core.dylib and create DMG
+        run: |
+          APP="app/build/macos/Build/Products/Release/opencam.app"
+          mkdir -p "$APP/Contents/Frameworks" dist/dmg-stage
+          cp target/release/libopencam_core.dylib "$APP/Contents/Frameworks/libopencam_core.dylib"
+          install_name_tool -id "@rpath/libopencam_core.dylib" "$APP/Contents/Frameworks/libopencam_core.dylib"
+          codesign --force --deep --sign - "$APP" || true
+          cp -R "$APP" dist/dmg-stage/OpenCam.app
+          ln -s /Applications dist/dmg-stage/Applications
+          hdiutil create -volname "OpenCam" -srcfolder dist/dmg-stage -ov -format UDZO dist/OpenCam-macos-arm64.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenCam-macos-arm64
+          path: dist/OpenCam-macos-arm64.dmg
+
+  build-android:
+    name: Android (ARM64 APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Android NDK
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" >/dev/null
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build Android ARM64 APK
+        run: |
+          bash scripts/build-android.sh
+          mkdir -p dist
+          cp app/build/app/outputs/flutter-apk/app-release.apk dist/OpenCam-android-arm64.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenCam-android-arm64
+          path: dist/OpenCam-android-arm64.apk
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows, build-macos, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        working-directory: release-files
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-files/OpenCam-linux-x86_64.tar.gz
+            release-files/OpenCam-windows-x86_64.zip
+            release-files/OpenCam-macos-arm64.dmg
+            release-files/OpenCam-android-arm64.apk
+            release-files/SHA256SUMS.txt
