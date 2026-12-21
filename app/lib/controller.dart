@@ -7,55 +7,85 @@ import 'package:flutter/services.dart';
 import 'ffi.dart';
 import 'models.dart';
 
-enum StudioTab { looks, camera, scopes, connect }
+enum StudioTab { connect, looks, camera, scopes, output }
 
 enum AppRole { desktop, phone }
 
-/// Central studio state driving the zero-copy external texture, shaders, and QUIC core.
+/// Central studio controller: manages desktop QR receiver, phone QR scanner/streamer,
+/// zero-copy external textures, WGSL look parameters, and OS virtual camera readiness.
 class StudioController extends ChangeNotifier {
   static const _textureChannel = MethodChannel('opencam/texture');
   static const _cameraChannel = MethodChannel('opencam/camera');
 
   OpenCamCore? _core;
   Timer? _telemetryTimer;
+  int _pollTick = 0;
 
   int? textureId;
   AppRole role = (Platform.isAndroid || Platform.isIOS)
       ? AppRole.phone
       : AppRole.desktop;
-  StudioTab? activeTab;
-  bool hudVisible = true;
+  StudioTab? activeTab = StudioTab.connect;
   bool showGrid = false;
+  bool scanningQr = false;
   String activePreset = 'Natural';
 
   LookState look = const LookState();
   CameraState camera = const CameraState();
   TelemetryState telemetry = const TelemetryState();
+  EnvStatus env = const EnvStatus();
   List<DiscoveredPeer> peers = const [];
   String pairingUri = '';
   String statusMessage = '';
   bool coreReady = false;
 
+  bool get hasLiveVideo =>
+      textureId != null &&
+      (telemetry.connected ||
+          telemetry.mode == 'studio-demo' ||
+          role == AppRole.phone);
+
   Future<void> init() async {
     _core = OpenCamCore.tryOpen();
     coreReady = _core != null;
 
-    if (role == AppRole.desktop && _core != null) {
+    _cameraChannel.setMethodCallHandler(_onCameraCallback);
+
+    if (role == AppRole.desktop) {
       await _attachDesktopTexture();
-      _core!.startDemo(width: 1280, height: 720);
-      statusMessage = 'Studio preview ready — pair a phone in Connect';
-    } else if (role == AppRole.phone) {
-      await _startPhoneHost();
+      _startDesktopReceiver();
     } else {
-      statusMessage = 'Native core library not found (UI preview mode)';
+      await _startPhoneHost();
     }
 
+    _pollEnv();
     _telemetryTimer = Timer.periodic(
       const Duration(milliseconds: 500),
-      (_) => _pollTelemetry(),
+      (_) => _onTick(),
     );
     _pollTelemetry();
     notifyListeners();
+  }
+
+  Future<dynamic> _onCameraCallback(MethodCall call) async {
+    if (call.method == 'onQrScanned') {
+      final uri = (call.arguments as String?)?.trim() ?? '';
+      if (uri.startsWith('opencam2://')) {
+        scanningQr = false;
+        streamToPcUri(uri);
+      }
+    }
+    return null;
+  }
+
+  void _startDesktopReceiver() {
+    final hostName = Platform.localHostname.isNotEmpty
+        ? Platform.localHostname
+        : 'OpenCam-PC';
+    final port = _core?.startReceiver(hostName) ?? 4938;
+    pairingUri =
+        _core?.pairingUri(hostName, port) ?? 'opencam2://127.0.0.1:$port';
+    statusMessage = 'Ready — scan the QR code with OpenCam on your phone';
   }
 
   Future<void> _attachDesktopTexture() async {
@@ -67,14 +97,14 @@ class StudioController extends ChangeNotifier {
       );
       textureId = id;
     } catch (e) {
-      statusMessage = 'Texture bridge unavailable: $e';
+      statusMessage = 'Preview texture bridge unavailable: $e';
     }
   }
 
   Future<void> _startPhoneHost() async {
     final port = _core?.startHost('OpenCam Phone') ?? 4938;
-    pairingUri = _core?.pairingUri('OpenCam Phone', port) ??
-        'opencam2://127.0.0.1:$port';
+    pairingUri =
+        _core?.pairingUri('OpenCam Phone', port) ?? 'opencam2://127.0.0.1:$port';
     try {
       final id = await _cameraChannel.invokeMethod<int>('start', {
         'handle': _core?.handleAddress ?? 0,
@@ -86,13 +116,19 @@ class StudioController extends ChangeNotifier {
       });
       if (id != null) textureId = id;
     } on PlatformException catch (e) {
-      // Keep the QUIC host alive when Android is prompting for camera permission.
       statusMessage = e.message ?? 'Camera permission required';
     } on MissingPluginException {
-      // Desktop previewing Phone role has no mobile camera plugin; keep QR host live.
-      statusMessage = 'Hosting QUIC QR on port $port (no mobile camera on desktop)';
+      statusMessage = 'Hosting QUIC on port $port (no mobile camera on PC)';
     }
     notifyListeners();
+  }
+
+  void _onTick() {
+    _pollTick++;
+    _pollTelemetry();
+    if (_pollTick % 6 == 0) {
+      _pollEnv();
+    }
   }
 
   void _pollTelemetry() {
@@ -102,21 +138,25 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleTab(StudioTab tab) {
+  void _pollEnv() {
+    if (_core == null) return;
+    env = _core!.envStatus();
+    notifyListeners();
+  }
+
+  void selectTab(StudioTab tab) {
     activeTab = activeTab == tab ? null : tab;
-    hudVisible = true;
+    notifyListeners();
+  }
+
+  void openTab(StudioTab tab) {
+    activeTab = tab;
     notifyListeners();
   }
 
   void closePanel() {
     if (activeTab == null) return;
     activeTab = null;
-    notifyListeners();
-  }
-
-  void toggleHud() {
-    hudVisible = !hudVisible;
-    if (!hudVisible) activeTab = null;
     notifyListeners();
   }
 
@@ -144,9 +184,7 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void resetLook() {
-    applyPreset(kLookPresets.first);
-  }
+  void resetLook() => applyPreset(kLookPresets.first);
 
   void updateCamera(CameraState next) {
     camera = next;
@@ -173,6 +211,7 @@ class StudioController extends ChangeNotifier {
   Future<void> switchRole(AppRole next) async {
     if (role == next) return;
     if (role == AppRole.phone) {
+      scanningQr = false;
       await _cameraChannel.invokeMethod('stop').catchError((_) {});
       textureId = null;
     }
@@ -181,10 +220,26 @@ class StudioController extends ChangeNotifier {
     if (role == AppRole.phone) {
       await _startPhoneHost();
     } else {
-      pairingUri = '';
       await _attachDesktopTexture();
-      _core?.startDemo(width: 1280, height: 720);
+      _startDesktopReceiver();
     }
+    notifyListeners();
+  }
+
+  Future<void> toggleQrScan() async {
+    scanningQr = !scanningQr;
+    try {
+      await _cameraChannel.invokeMethod('setQrScan', scanningQr);
+    } catch (_) {
+      scanningQr = false;
+      statusMessage = 'QR camera scanner is available on Android/iOS';
+    }
+    notifyListeners();
+  }
+
+  void streamToPcUri(String uri) {
+    final err = _core?.streamToUri('OpenCam Phone', uri) ?? 'Core unavailable';
+    statusMessage = err.isEmpty ? 'Streaming to PC…' : err;
     notifyListeners();
   }
 
@@ -196,7 +251,7 @@ class StudioController extends ChangeNotifier {
 
   void connectUri(String uri) {
     final err = _core?.connectUri(uri) ?? 'Core unavailable';
-    statusMessage = err.isEmpty ? 'Connecting via QUIC…' : err;
+    statusMessage = err.isEmpty ? 'Connecting…' : err;
     notifyListeners();
   }
 
@@ -206,10 +261,19 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void startStudioDemo() {
-    _core?.startDemo(width: 1280, height: 720);
-    statusMessage = 'Studio test sensor active';
-    notifyListeners();
+  void toggleStudioDemo() {
+    if (telemetry.mode == 'studio-demo') {
+      _startDesktopReceiver();
+    } else {
+      _core?.startDemo(width: 1280, height: 720);
+      statusMessage = 'Test sensor active — try Looks & Shaders';
+    }
+    _pollTelemetry();
+  }
+
+  void disconnectToQr() {
+    _startDesktopReceiver();
+    _pollTelemetry();
   }
 
   void toggleVcam() {
@@ -218,6 +282,7 @@ class StudioController extends ChangeNotifier {
     statusMessage = err.isEmpty
         ? (next ? 'Virtual camera active' : 'Virtual camera stopped')
         : err;
+    _pollEnv();
     _pollTelemetry();
   }
 

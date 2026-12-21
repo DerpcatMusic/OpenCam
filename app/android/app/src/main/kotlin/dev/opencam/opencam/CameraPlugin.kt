@@ -5,7 +5,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
 import android.hardware.camera2.*
+import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -13,24 +15,35 @@ import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.Surface
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import java.util.EnumMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Native Android Camera2 + Hardware MediaCodec (HEVC / AV1 / H.264) capture plugin.
+ * Native Android Camera2 + Hardware MediaCodec (HEVC / AV1 / H.264) capture plugin
+ * with an embedded offline ZXing QR scanner for instant PC pairing.
  *
  * Preview flows Camera2 -> Flutter SurfaceTexture (zero-copy GPU).
- * Video flows Camera2 -> hardware MediaCodec input Surface -> Rust QUIC/USB host via JNI.
+ * Video flows Camera2 -> hardware MediaCodec input Surface -> Rust QUIC/USB via JNI.
+ * Optional QR frames flow Camera2 -> 640x360 YUV ImageReader (sampled at 4 Hz only while scanning).
  */
 class CameraPlugin(
     private val activity: Activity,
     private val textures: TextureRegistry,
+    private val channel: MethodChannel,
 ) : MethodChannel.MethodCallHandler {
 
     companion object {
@@ -38,6 +51,9 @@ class CameraPlugin(
         private const val CODEC_H264 = 1
         private const val CODEC_HEVC = 2
         private const val CODEC_AV1 = 5
+        private const val QR_WIDTH = 640
+        private const val QR_HEIGHT = 360
+        private const val QR_INTERVAL_MS = 220L
 
         init {
             try {
@@ -65,6 +81,7 @@ class CameraPlugin(
     private var textureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var previewSurface: Surface? = null
     private var encoderSurface: Surface? = null
+    private var qrReader: ImageReader? = null
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
     private var previewBuilder: CaptureRequest.Builder? = null
@@ -73,6 +90,16 @@ class CameraPlugin(
     private var engineHandle: Long = 0L
     @Volatile
     private var stopping = false
+    @Volatile
+    private var qrScanEnabled = false
+    private var lastQrAttemptMs = 0L
+    private var qrLumaBuf = ByteArray(QR_WIDTH * QR_HEIGHT)
+    private val qrDecoder = QRCodeReader()
+    private val qrHints: Map<DecodeHintType, Any> = EnumMap<DecodeHintType, Any>(DecodeHintType::class.java).apply {
+        put(DecodeHintType.POSSIBLE_FORMATS, listOf(BarcodeFormat.QR_CODE))
+        put(DecodeHintType.TRY_HARDER, true)
+    }
+
     private var width = 1280
     private var height = 720
     private var fps = 60
@@ -108,6 +135,10 @@ class CameraPlugin(
                 } else {
                     result.success(id)
                 }
+            }
+            "setQrScan" -> {
+                qrScanEnabled = (call.arguments as? Boolean) ?: false
+                result.success(qrScanEnabled)
             }
             "update" -> {
                 val nextW = (call.argument<Number>("width")?.toInt()) ?: width
@@ -168,6 +199,67 @@ class CameraPlugin(
         return MediaFormat.MIMETYPE_VIDEO_AVC to CODEC_H264
     }
 
+    private fun createQrReader(h: Handler): ImageReader {
+        val reader = ImageReader.newInstance(QR_WIDTH, QR_HEIGHT, ImageFormat.YUV_420_888, 2)
+        reader.setOnImageAvailableListener({ r ->
+            val img = try { r.acquireLatestImage() } catch (_: Throwable) { null } ?: return@setOnImageAvailableListener
+            try {
+                if (!qrScanEnabled || stopping) return@setOnImageAvailableListener
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastQrAttemptMs < QR_INTERVAL_MS) return@setOnImageAvailableListener
+                lastQrAttemptMs = now
+
+                val w = img.width
+                val hPx = img.height
+                val needed = w * hPx
+                if (qrLumaBuf.size != needed) {
+                    qrLumaBuf = ByteArray(needed)
+                }
+                val plane = img.planes[0]
+                val buf = plane.buffer
+                val rowStride = plane.rowStride
+                if (rowStride == w && buf.remaining() >= needed) {
+                    buf.get(qrLumaBuf, 0, needed)
+                } else {
+                    for (row in 0 until hPx) {
+                        val pos = row * rowStride
+                        if (pos + w > buf.limit()) break
+                        buf.position(pos)
+                        buf.get(qrLumaBuf, row * w, w)
+                    }
+                }
+
+                val source = PlanarYUVLuminanceSource(
+                    qrLumaBuf,
+                    w,
+                    hPx,
+                    0,
+                    0,
+                    w,
+                    hPx,
+                    false,
+                )
+                val decoded = try {
+                    qrDecoder.decode(BinaryBitmap(HybridBinarizer(source)), qrHints)?.text
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    qrDecoder.reset()
+                }
+
+                if (decoded != null && decoded.startsWith("opencam2://")) {
+                    qrScanEnabled = false
+                    activity.runOnUiThread {
+                        channel.invokeMethod("onQrScanned", decoded)
+                    }
+                }
+            } finally {
+                try { img.close() } catch (_: Throwable) {}
+            }
+        }, h)
+        return reader
+    }
+
     @SuppressLint("MissingPermission")
     private fun startCamera(): Long? {
         val savedHandle = engineHandle
@@ -183,7 +275,8 @@ class CameraPlugin(
         stopping = false
         val t = HandlerThread("opencam-camera").apply { start() }
         thread = t
-        handler = Handler(t.looper)
+        val h = Handler(t.looper)
+        handler = h
 
         val entry = textures.createSurfaceTexture()
         entry.surfaceTexture().setDefaultBufferSize(width, height)
@@ -192,13 +285,16 @@ class CameraPlugin(
         previewSurface = prevSurface
         val encSurface = startEncoder()
         encoderSurface = encSurface
+        val reader = createQrReader(h)
+        qrReader = reader
+        val qrSurface = reader.surface
 
         mgr.openCamera(
             cameraId,
             object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
                     cameraDevice = device
-                    val targets = listOfNotNull(prevSurface, encSurface)
+                    val targets = listOfNotNull(prevSurface, encSurface, qrSurface)
                     val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                         targets.forEach { addTarget(it) }
                         set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
@@ -345,6 +441,7 @@ class CameraPlugin(
 
     fun stopCamera() {
         stopping = true
+        qrScanEnabled = false
         engineHandle = 0L
         val h = handler
         val t = thread
@@ -354,6 +451,7 @@ class CameraPlugin(
             try { encoder?.stop() } catch (_: Throwable) {}
             try { encoder?.release() } catch (_: Throwable) {}
             try { encoderSurface?.release() } catch (_: Throwable) {}
+            try { qrReader?.close() } catch (_: Throwable) {}
             try { previewSurface?.release() } catch (_: Throwable) {}
             try { textureEntry?.release() } catch (_: Throwable) {}
         }
@@ -373,6 +471,7 @@ class CameraPlugin(
         previewBuilder = null
         encoder = null
         encoderSurface = null
+        qrReader = null
         previewSurface = null
         textureEntry = null
         thread = null

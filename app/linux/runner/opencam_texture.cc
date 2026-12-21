@@ -31,6 +31,13 @@ G_DECLARE_FINAL_TYPE(OpencamTexture, opencam_texture, OPENCAM, TEXTURE,
                      FlPixelBufferTexture)
 G_DEFINE_TYPE(OpencamTexture, opencam_texture, fl_pixel_buffer_texture_get_type())
 
+// 2x2 dark Spectrum canvas placeholder (#111111 RGBA) returned before the first
+// video frame arrives so FlPixelBufferTexture never receives FALSE + NULL GError.
+static const uint8_t kPlaceholderPixels[16] = {
+    0x11, 0x11, 0x11, 0xFF, 0x11, 0x11, 0x11, 0xFF,
+    0x11, 0x11, 0x11, 0xFF, 0x11, 0x11, 0x11, 0xFF,
+};
+
 static gboolean opencam_texture_copy_pixels(FlPixelBufferTexture* texture,
                                             const uint8_t** out_buffer,
                                             uint32_t* width,
@@ -38,12 +45,18 @@ static gboolean opencam_texture_copy_pixels(FlPixelBufferTexture* texture,
                                             GError** error) {
   OpencamTexture* self = OPENCAM_TEXTURE(texture);
   if (self->mutex == nullptr || self->pixels == nullptr) {
-    return FALSE;
+    *out_buffer = kPlaceholderPixels;
+    *width = 2;
+    *height = 2;
+    return TRUE;
   }
 
   std::lock_guard<std::mutex> lock(*self->mutex);
   if (self->engine_handle == nullptr || self->copy_frame == nullptr) {
-    return FALSE;
+    *out_buffer = kPlaceholderPixels;
+    *width = 2;
+    *height = 2;
+    return TRUE;
   }
 
   // Retry up to 3 times if frame dimensions grow between size query and pixel copy.
@@ -54,7 +67,7 @@ static gboolean opencam_texture_copy_pixels(FlPixelBufferTexture* texture,
     size_t needed =
         self->copy_frame(self->engine_handle, nullptr, 0, &w, &h, &seq);
     if (needed == 0 || w == 0 || h == 0) {
-      return FALSE;
+      break;
     }
     if (self->pixels->size() < needed) {
       self->pixels->resize(needed);
@@ -71,7 +84,20 @@ static gboolean opencam_texture_copy_pixels(FlPixelBufferTexture* texture,
       return TRUE;
     }
   }
-  return FALSE;
+
+  // Keep displaying the last valid frame if available; otherwise return the 2x2 placeholder.
+  if (self->width > 0 && self->height > 0 &&
+      self->pixels->size() >=
+          static_cast<size_t>(self->width) * static_cast<size_t>(self->height) * 4) {
+    *out_buffer = self->pixels->data();
+    *width = self->width;
+    *height = self->height;
+    return TRUE;
+  }
+  *out_buffer = kPlaceholderPixels;
+  *width = 2;
+  *height = 2;
+  return TRUE;
 }
 
 static void opencam_texture_detach_engine(OpencamTexture* self) {

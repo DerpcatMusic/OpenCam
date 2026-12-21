@@ -62,6 +62,8 @@ typedef _StartHostNative = ffi.Uint16 Function(
     ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>, ffi.Uint16);
 typedef _StartHostDart = int Function(
     ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>, int);
+typedef _StreamToUriNative = ffi.Pointer<Utf8> Function(
+    ffi.Pointer<ffi.Void>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 typedef _StartDemoNative = ffi.Void Function(
     ffi.Pointer<ffi.Void>, ffi.Uint32, ffi.Uint32);
 typedef _StartDemoDart = void Function(ffi.Pointer<ffi.Void>, int, int);
@@ -96,6 +98,13 @@ class OpenCamCore {
         'opencam_connect_usb');
     _startHost = _lib.lookupFunction<_StartHostNative, _StartHostDart>(
         'opencam_start_host');
+    _startReceiver = _lib.lookupFunction<_StartHostNative, _StartHostDart>(
+        'opencam_start_receiver');
+    _streamToUri =
+        _lib.lookupFunction<_StreamToUriNative, _StreamToUriNative>(
+            'opencam_stream_to_uri');
+    _envJson = _lib.lookupFunction<_JsonQueryNative, _JsonQueryNative>(
+        'opencam_env_json');
     _startDemo = _lib.lookupFunction<_StartDemoNative, _StartDemoDart>(
         'opencam_start_demo');
     _disconnect =
@@ -125,6 +134,9 @@ class OpenCamCore {
   late final _ConnectDart _connect;
   late final _JsonQueryNative _connectUsb;
   late final _StartHostDart _startHost;
+  late final _StartHostDart _startReceiver;
+  late final _StreamToUriNative _streamToUri;
+  late final _JsonQueryNative _envJson;
   late final _StartDemoDart _startDemo;
   late final _DestroyDart _disconnect;
   late final _SetVcamDart _setVcam;
@@ -274,6 +286,35 @@ class OpenCamCore {
     } finally {
       calloc.free(ptr);
     }
+  }
+
+  int startReceiver(String name, {int port = 4938}) {
+    if (_disposed) return 0;
+    final ptr = name.toNativeUtf8();
+    try {
+      return _startReceiver(_handle, ptr, port);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  String streamToUri(String name, String uri) {
+    if (_disposed) return 'engine disposed';
+    final n = name.toNativeUtf8();
+    final u = uri.toNativeUtf8();
+    try {
+      return _takeString(_streamToUri(_handle, n, u));
+    } finally {
+      calloc.free(n);
+      calloc.free(u);
+    }
+  }
+
+  EnvStatus envStatus() {
+    if (_disposed) return const EnvStatus();
+    final raw = _takeString(_envJson(_handle));
+    if (raw.isEmpty) return const EnvStatus();
+    return EnvStatus.fromJson(jsonDecode(raw) as Map<String, dynamic>);
   }
 
   void startDemo({int width = 1280, int height = 720}) {

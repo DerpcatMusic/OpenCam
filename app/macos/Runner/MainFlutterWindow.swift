@@ -9,6 +9,8 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    OpencamTexturePlugin.register(
+      with: flutterViewController.registrar(forPlugin: "OpencamTexture"))
 
     super.awakeFromNib()
   }

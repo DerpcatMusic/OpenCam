@@ -6,7 +6,78 @@ use std::thread;
 
 use anyhow::Result;
 
+use serde::Serialize;
+
 use crate::decode::rgba_to_i420;
+
+/// Noob-friendly virtual camera readiness report for Linux, macOS, and Windows.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VcamStatus {
+    pub os: &'static str,
+    pub ready: bool,
+    pub device: String,
+    pub summary: String,
+    pub setup_command: String,
+}
+
+impl VirtualCamera {
+    /// Inspect OS virtual camera driver availability with plain-English guidance.
+    #[must_use]
+    pub fn probe_status() -> VcamStatus {
+        #[cfg(target_os = "linux")]
+        {
+            match Self::find_device("auto") {
+                Ok(dev) => VcamStatus {
+                    os: "linux",
+                    ready: true,
+                    device: dev.clone(),
+                    summary: format!("Ready on {dev} — pick OpenCam in OBS, Zoom, Discord, or Chrome."),
+                    setup_command: String::new(),
+                },
+                Err(_) => VcamStatus {
+                    os: "linux",
+                    ready: false,
+                    device: String::new(),
+                    summary: "Virtual camera kernel module isn't loaded yet. Click Enable or run this once:".into(),
+                    setup_command: "sudo modprobe v4l2loopback card_label=OpenCam exclusive_caps=1".into(),
+                },
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            VcamStatus {
+                os: "windows",
+                ready: true,
+                device: "OpenCam Virtual Camera".into(),
+                summary:
+                    "Uses built-in Windows 11 Virtual Camera (or Unity Capture on Windows 10)."
+                        .into(),
+                setup_command: String::new(),
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            VcamStatus {
+                os: "macos",
+                ready: true,
+                device: "OpenCam Camera Extension".into(),
+                summary: "Enable OpenCam in System Settings → General → Login Items & Extensions → Camera Extensions.".into(),
+                setup_command: "open x-apple.systempreferences:com.apple.LoginItems-Settings.extension".into(),
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        {
+            VcamStatus {
+                os: "mobile",
+                ready: false,
+                device: String::new(),
+                summary: "Virtual camera output runs on your PC.".into(),
+                setup_command: String::new(),
+            }
+        }
+    }
+}
 
 /// Latest-frame virtual camera sink.
 pub struct VirtualCamera {

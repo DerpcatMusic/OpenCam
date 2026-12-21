@@ -9,10 +9,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val plugin = CameraPlugin(this, flutterEngine.renderer)
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "opencam/camera")
+        val plugin = CameraPlugin(this, flutterEngine.renderer, channel)
         cameraPlugin = plugin
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "opencam/camera")
-            .setMethodCallHandler(plugin)
+        channel.setMethodCallHandler(plugin)
     }
 
     override fun onDestroy() {

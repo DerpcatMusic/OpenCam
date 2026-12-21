@@ -288,3 +288,50 @@ class DiscoveredPeer {
         transport: (m['transport'] ?? 'wifi') as String,
       );
 }
+
+class VcamEnvStatus {
+  const VcamEnvStatus({
+    this.os = 'linux',
+    this.ready = false,
+    this.device = '',
+    this.summary = '',
+    this.setupCommand = '',
+  });
+
+  final String os;
+  final bool ready;
+  final String device;
+  final String summary;
+  final String setupCommand;
+
+  factory VcamEnvStatus.fromJson(Map<String, dynamic> m) => VcamEnvStatus(
+        os: (m['os'] ?? 'linux') as String,
+        ready: m['ready'] == true,
+        device: (m['device'] ?? '') as String,
+        summary: (m['summary'] ?? '') as String,
+        setupCommand: (m['setupCommand'] ?? '') as String,
+      );
+}
+
+class EnvStatus {
+  const EnvStatus({
+    this.vcam = const VcamEnvStatus(),
+    this.usbPhone = '',
+    this.hasWifi = false,
+    this.hasTailscale = false,
+  });
+
+  final VcamEnvStatus vcam;
+  final String usbPhone;
+  final bool hasWifi;
+  final bool hasTailscale;
+
+  factory EnvStatus.fromJson(Map<String, dynamic> m) => EnvStatus(
+        vcam: m['vcam'] is Map<String, dynamic>
+            ? VcamEnvStatus.fromJson(m['vcam'] as Map<String, dynamic>)
+            : const VcamEnvStatus(),
+        usbPhone: (m['usbPhone'] ?? '') as String,
+        hasWifi: m['hasWifi'] == true,
+        hasTailscale: m['hasTailscale'] == true,
+      );
+}

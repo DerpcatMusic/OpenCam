@@ -14,7 +14,7 @@ use crate::proto::{DEFAULT_PORT, DiscoveredPeer};
 /// mDNS service type advertised by OpenCam v2 phones.
 pub const MDNS_SERVICE: &str = "_opencam2._udp.local.";
 
-/// Decoded QR / deep-link pairing payload (`opencam2://host:port?fp=<hex>&tok=<token>&name=<name>`).
+/// Decoded QR / deep-link pairing payload (`opencam2://host:port?fp=<hex>&tok=<token>&name=<name>&alt=<ip2>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingLink {
@@ -23,9 +23,25 @@ pub struct PairingLink {
     pub fingerprint: String,
     pub token: String,
     pub name: String,
+    /// Optional secondary reachable IPs (e.g. Tailscale IP alongside LAN IP).
+    #[serde(default)]
+    pub alt_hosts: Vec<String>,
 }
 
 impl PairingLink {
+    /// All candidate hosts in priority order (primary LAN first, then Tailscale/alt).
+    #[must_use]
+    pub fn all_hosts(&self) -> Vec<&str> {
+        let mut out = Vec::with_capacity(1 + self.alt_hosts.len());
+        out.push(self.host.as_str());
+        for h in &self.alt_hosts {
+            if !h.is_empty() && h != &self.host {
+                out.push(h.as_str());
+            }
+        }
+        out
+    }
+
     /// Format into a compact `opencam2://` QR string.
     #[must_use]
     pub fn to_uri(&self) -> String {
@@ -33,11 +49,16 @@ impl PairingLink {
             .name
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-            .take(32)
+            .take(28)
             .collect();
+        let alt = if self.alt_hosts.is_empty() {
+            String::new()
+        } else {
+            format!("&alt={}", self.alt_hosts.join(","))
+        };
         format!(
-            "opencam2://{}:{}?fp={}&tok={}&name={}",
-            self.host, self.port, self.fingerprint, self.token, safe_name
+            "opencam2://{}:{}?fp={}&tok={}&name={}{}",
+            self.host, self.port, self.fingerprint, self.token, safe_name, alt
         )
     }
 
@@ -57,12 +78,21 @@ impl PairingLink {
         let mut fingerprint = String::new();
         let mut token = String::new();
         let mut name = String::from("OpenCam");
+        let mut alt_hosts = Vec::new();
         for pair in query.split('&').filter(|s| !s.is_empty()) {
             if let Some((k, v)) = pair.split_once('=') {
                 match k {
                     "fp" => fingerprint = v.to_ascii_lowercase(),
                     "tok" => token = v.to_owned(),
                     "name" if !v.is_empty() => name = v.to_owned(),
+                    "alt" if !v.is_empty() => {
+                        alt_hosts = v
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned)
+                            .collect();
+                    }
                     _ => {}
                 }
             }
@@ -73,6 +103,7 @@ impl PairingLink {
             fingerprint,
             token,
             name,
+            alt_hosts,
         })
     }
 }
@@ -225,6 +256,28 @@ impl Drop for Discovery {
     }
 }
 
+/// Check whether an Android phone with USB debugging is currently plugged in over `adb`.
+#[must_use]
+pub fn detect_adb_usb_device() -> Option<String> {
+    let out = Command::new("adb").args(["devices", "-l"]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines().skip(1) {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() >= 2 && parts[1] == "device" {
+            let model = parts
+                .iter()
+                .find_map(|p| p.strip_prefix("model:"))
+                .map(|m| m.replace('_', " "))
+                .unwrap_or_else(|| parts[0].to_owned());
+            return Some(model);
+        }
+    }
+    None
+}
+
 /// Forward a local port to a USB-connected Android phone over `adb`.
 pub fn setup_adb_usb(local_port: u16, remote_port: u16) -> Result<String> {
     let out = Command::new("adb")
@@ -254,6 +307,7 @@ mod tests {
             fingerprint: "deadbeef".repeat(8),
             token: "abc123".into(),
             name: "Nothing-Phone-2".into(),
+            alt_hosts: vec!["192.168.1.42".into()],
         };
         let uri = link.to_uri();
         let parsed = PairingLink::parse(&uri).expect("parse uri");

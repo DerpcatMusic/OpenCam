@@ -13,7 +13,9 @@ use tokio::runtime::Runtime;
 use tokio::sync::{Notify, mpsc};
 
 use crate::decode::VideoDecoder;
-use crate::discover::{Discovery, PairingLink, local_ipv4_addrs, setup_adb_usb};
+use crate::discover::{
+    Discovery, PairingLink, detect_adb_usb_device, local_ipv4_addrs, setup_adb_usb,
+};
 use crate::gpu::ShaderPipeline;
 use crate::proto::{
     CameraSettings, Codec, ControlMessage, DEFAULT_PORT, DiscoveredPeer, FrameHeader, LookParams,
@@ -196,22 +198,41 @@ impl Engine {
         self.discovery.snapshot()
     }
 
-    /// Generate this device's `opencam2://` QR pairing link.
+    /// Generate this device's `opencam2://` QR pairing link (includes both LAN and Tailscale IPs).
     #[must_use]
     pub fn pairing_uri(&self, device_name: &str, port: u16) -> String {
-        let host = local_ipv4_addrs()
-            .into_iter()
-            .next()
-            .map(|(ip, _)| ip)
+        let addrs = local_ipv4_addrs();
+        let host = addrs
+            .first()
+            .map(|(ip, _)| ip.clone())
             .unwrap_or_else(|| "127.0.0.1".into());
+        let alt_hosts = addrs.iter().skip(1).map(|(ip, _)| ip.clone()).collect();
         PairingLink {
             host,
             port: if port == 0 { DEFAULT_PORT } else { port },
             fingerprint: self.identity.fingerprint.clone(),
             token: self.identity.fingerprint[..12].to_owned(),
             name: device_name.to_owned(),
+            alt_hosts,
         }
         .to_uri()
+    }
+
+    /// Snapshot OS environment info for noob-friendly onboarding (VCam readiness, USB phone, IPs).
+    #[must_use]
+    pub fn env_status_json(&self) -> String {
+        let vcam = VirtualCamera::probe_status();
+        let usb_phone = detect_adb_usb_device().unwrap_or_default();
+        let addrs = local_ipv4_addrs();
+        let has_tailscale = addrs.iter().any(|(_, kind)| *kind == "tailscale");
+        let has_wifi = addrs.iter().any(|(_, kind)| *kind == "wifi");
+        serde_json::json!({
+            "vcam": vcam,
+            "usbPhone": usb_phone,
+            "hasWifi": has_wifi,
+            "hasTailscale": has_tailscale,
+        })
+        .to_string()
     }
 
     /// Enable or disable direct Linux V4L2 virtual camera output.
@@ -513,6 +534,283 @@ impl Engine {
             conn.close(0u32.into(), b"disconnect");
         });
 
+        Ok(())
+    }
+
+    /// Start hosting as a Desktop QUIC receiver so a phone can scan the PC's QR code and stream directly to it.
+    pub fn start_receiver(&self, device_name: &str, port: u16) -> Result<u16> {
+        self.disconnect();
+        let _rt_guard = self.rt.enter();
+        let (endpoint, addr) = bind_server(port, &self.identity)?;
+        let bound_port = addr.port();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(Notify::new());
+        *self.session_stop.lock().expect("session lock") = Some(SessionHandle {
+            stop: Arc::clone(&stop),
+            cancel: Arc::clone(&cancel),
+        });
+
+        let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel::<ControlMessage>();
+        *self.control_tx.lock().expect("ctrl lock") = Some(ctrl_tx);
+
+        let look = Arc::clone(&self.look);
+        let telemetry = Arc::clone(&self.telemetry);
+        let frame = Arc::clone(&self.frame);
+        let frame_seq = Arc::clone(&self.frame_seq);
+        let notify = Arc::clone(&self.notify);
+        let vcam = Arc::clone(&self.vcam);
+        let global_stop = Arc::clone(&self.stop_flag);
+        let name = device_name.to_owned();
+
+        {
+            let mut t = telemetry.lock().expect("tele lock");
+            t.connected = false;
+            t.mode = "awaiting-scan".into();
+            t.peer_name = name;
+            t.peer_addr = format!("0.0.0.0:{bound_port}");
+            t.last_error.clear();
+        }
+
+        self.rt.spawn(async move {
+            while !stop.load(Ordering::Acquire) && !global_stop.load(Ordering::Acquire) {
+                let incoming = tokio::select! {
+                    _ = cancel.notified() => break,
+                    inc = endpoint.accept() => match inc {
+                        Some(i) => i,
+                        None => break,
+                    }
+                };
+                let Ok(conn) = incoming.await else {
+                    continue;
+                };
+                {
+                    let mut t = telemetry.lock().expect("tele lock");
+                    t.connected = true;
+                    t.mode = "quic".into();
+                    t.peer_name = "Phone Camera".into();
+                    t.peer_addr = conn.remote_address().to_string();
+                    t.last_error.clear();
+                }
+
+                // Spawn control channel handler for this phone connection.
+                let conn_ctrl = conn.clone();
+                let stop_ctrl = Arc::clone(&stop);
+                let tele_ctrl = Arc::clone(&telemetry);
+                let (conn_ctrl_tx, mut conn_ctrl_rx) = mpsc::unbounded_channel::<ControlMessage>();
+                let ctrl_fwd = tokio::spawn(async move {
+                    if let Ok((mut send, mut recv)) = conn_ctrl.accept_bi().await {
+                        let mut ping_tick = tokio::time::interval(Duration::from_secs(1));
+                        loop {
+                            if stop_ctrl.load(Ordering::Acquire) {
+                                break;
+                            }
+                            tokio::select! {
+                                Some(msg) = conn_ctrl_rx.recv() => {
+                                    if write_control(&mut send, &msg).await.is_err() {
+                                        break;
+                                    }
+                                }
+                                _ = ping_tick.tick() => {
+                                    let _ = write_control(&mut send, &ControlMessage::Ping { sent_us: now_micros() }).await;
+                                }
+                                incoming_msg = read_control(&mut recv) => {
+                                    match incoming_msg {
+                                        Ok(ControlMessage::Pong { sent_us }) => {
+                                            let rtt_ms = now_micros().saturating_sub(sent_us) as f32 / 1000.0;
+                                            tele_ctrl.lock().expect("tele lock").rtt_ms = rtt_ms;
+                                        }
+                                        Ok(ControlMessage::Hello { device_name, .. }) => {
+                                            tele_ctrl.lock().expect("tele lock").peer_name = device_name;
+                                        }
+                                        Ok(_) => {}
+                                        Err(_) => break,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+
+                let (raw_tx, mut raw_rx) = mpsc::channel::<(FrameHeader, Vec<u8>)>(2);
+                let stop_dec = Arc::clone(&stop);
+                let gstop_dec = Arc::clone(&global_stop);
+                let look_dec = Arc::clone(&look);
+                let tele_dec = Arc::clone(&telemetry);
+                let frame_dec = Arc::clone(&frame);
+                let seq_dec = Arc::clone(&frame_seq);
+                let notify_dec = Arc::clone(&notify);
+                let vcam_dec = Arc::clone(&vcam);
+                let dec_handle = tokio::task::spawn_blocking(move || {
+                    run_decode_worker(
+                        &mut raw_rx,
+                        &stop_dec,
+                        &gstop_dec,
+                        &look_dec,
+                        &tele_dec,
+                        &frame_dec,
+                        &seq_dec,
+                        &notify_dec,
+                        &vcam_dec,
+                    );
+                });
+
+                while !stop.load(Ordering::Acquire) && !global_stop.load(Ordering::Acquire) {
+                    tokio::select! {
+                        _ = cancel.notified() => break,
+                        Some(msg) = ctrl_rx.recv() => {
+                            let _ = conn_ctrl_tx.send(msg);
+                        }
+                        res = recv_video_frame(&conn) => {
+                            match res {
+                                Ok(item) => {
+                                    if raw_tx.try_send(item).is_err() {
+                                        telemetry.lock().expect("tele lock").frames_dropped += 1;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+                drop(raw_tx);
+                ctrl_fwd.abort();
+                let _ = dec_handle.await;
+                conn.close(0u32.into(), b"session ended");
+                if !stop.load(Ordering::Acquire) {
+                    let mut t = telemetry.lock().expect("tele lock");
+                    t.connected = false;
+                    t.mode = "awaiting-scan".into();
+                    t.fps = 0.0;
+                    t.bitrate_mbps = 0.0;
+                }
+            }
+            endpoint.close(0u32.into(), b"receiver stopped");
+        });
+
+        Ok(bound_port)
+    }
+
+    /// Phone-side dialer: after scanning the PC's QR code, connect to Desktop's QUIC receiver
+    /// (automatically trying LAN IP first, then Tailscale IP) and stream camera frames to it.
+    pub fn stream_to_uri(&self, device_name: &str, uri: &str) -> Result<()> {
+        let link = PairingLink::parse(uri)?;
+        self.disconnect();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = Arc::new(Notify::new());
+        *self.session_stop.lock().expect("session lock") = Some(SessionHandle {
+            stop: Arc::clone(&stop),
+            cancel: Arc::clone(&cancel),
+        });
+        let (video_tx, mut video_rx) = mpsc::channel::<(FrameHeader, Vec<u8>)>(2);
+        *self.phone_video_tx.lock().expect("phone tx lock") = Some(video_tx);
+
+        let telemetry = Arc::clone(&self.telemetry);
+        let settings = Arc::clone(&self.settings);
+        let look = Arc::clone(&self.look);
+        let name = device_name.to_owned();
+        let global_stop = Arc::clone(&self.stop_flag);
+
+        {
+            let mut t = telemetry.lock().expect("tele lock");
+            t.mode = "connecting".into();
+            t.peer_name = link.name.clone();
+            t.peer_addr = format!("{}:{}", link.host, link.port);
+            t.last_error.clear();
+        }
+
+        self.rt.spawn(async move {
+            let expected = (!link.fingerprint.is_empty()).then_some(link.fingerprint.as_str());
+            let mut connected_pair = None;
+            let mut last_err = String::new();
+            for host in link.all_hosts() {
+                if let Ok(addr) = parse_addr(host, link.port) {
+                    match connect_client(addr, expected).await {
+                        Ok(pair) => {
+                            connected_pair = Some(pair);
+                            break;
+                        }
+                        Err(e) => last_err = format!("{e:#}"),
+                    }
+                }
+            }
+            let Some((_ep, conn)) = connected_pair else {
+                if !stop.load(Ordering::Acquire) {
+                    let mut t = telemetry.lock().expect("tele lock");
+                    t.mode = "error".into();
+                    t.connected = false;
+                    t.last_error = if last_err.is_empty() {
+                        "Could not reach PC — check Wi-Fi or Tailscale".into()
+                    } else {
+                        last_err
+                    };
+                }
+                return;
+            };
+
+            {
+                let mut t = telemetry.lock().expect("tele lock");
+                t.connected = true;
+                t.mode = "quic-push".into();
+                t.peer_addr = conn.remote_address().to_string();
+                t.last_error.clear();
+            }
+
+            let conn_c = conn.clone();
+            let settings_c = Arc::clone(&settings);
+            let look_c = Arc::clone(&look);
+            let name_c = name.clone();
+            tokio::spawn(async move {
+                if let Ok((mut send, mut recv)) = conn_c.open_bi().await {
+                    let init_s = settings_c.read().expect("settings lock").clone();
+                    let _ = write_control(
+                        &mut send,
+                        &ControlMessage::Hello {
+                            device_name: name_c,
+                            token: link.token,
+                            lenses: Vec::new(),
+                            settings: init_s,
+                        },
+                    )
+                    .await;
+                    while let Ok(msg) = read_control(&mut recv).await {
+                        match msg {
+                            ControlMessage::Ping { sent_us } => {
+                                let _ = write_control(&mut send, &ControlMessage::Pong { sent_us })
+                                    .await;
+                            }
+                            ControlMessage::UpdateSettings { settings: next } => {
+                                *settings_c.write().expect("settings lock") = next;
+                            }
+                            ControlMessage::UpdateLook { look: next } => {
+                                *look_c.write().expect("look lock") = next;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            });
+
+            while !stop.load(Ordering::Acquire) && !global_stop.load(Ordering::Acquire) {
+                let item = tokio::select! {
+                    _ = cancel.notified() => break,
+                    v = video_rx.recv() => match v {
+                        Some(x) => x,
+                        None => break,
+                    }
+                };
+                if send_video_frame(&conn, &item.0, &item.1).await.is_err() {
+                    break;
+                }
+            }
+            conn.close(0u32.into(), b"stream stopped");
+            if !stop.load(Ordering::Acquire) {
+                let mut t = telemetry.lock().expect("tele lock");
+                t.connected = false;
+                t.mode = "disconnected".into();
+            }
+        });
         Ok(())
     }
 
@@ -1102,5 +1400,55 @@ mod tests {
         let rebound = phone.start_host("PhoneB", port).expect("rebind same port");
         assert_eq!(rebound, port);
         phone.disconnect();
+    }
+
+    #[test]
+    fn engine_desktop_qr_receiver_accepts_phone_stream() {
+        let desktop = Engine::new().expect("desktop engine");
+        let port = desktop.start_receiver("MyPC", 0).expect("receiver");
+        let uri = desktop.pairing_uri("MyPC", port);
+        let mut link = PairingLink::parse(&uri).expect("parse qr uri");
+        link.host = "127.0.0.1".into();
+        link.alt_hosts.clear();
+
+        let phone = Engine::new().expect("phone engine");
+        phone
+            .stream_to_uri("NothingPhone", &link.to_uri())
+            .expect("stream to qr");
+
+        for _ in 0..80 {
+            if desktop.telemetry().connected {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(
+            desktop.telemetry().connected,
+            "desktop receiver should accept phone"
+        );
+
+        let payload = [230u8, 120, 60, 255].repeat(32 * 18);
+        assert!(phone.push_host_frame(HostFrame {
+            codec: Codec::Rgba,
+            width: 32,
+            height: 18,
+            rotation: 0,
+            keyframe: true,
+            pts_us: 3_000,
+            payload,
+        }));
+
+        for _ in 0..80 {
+            if desktop.frame_seq() > 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert!(
+            desktop.frame_seq() > 0,
+            "desktop receiver should display phone frame"
+        );
+        let fb = desktop.frame_lock().lock().expect("frame lock");
+        assert_eq!(&fb.rgba[0..4], &[230, 120, 60, 255]);
     }
 }

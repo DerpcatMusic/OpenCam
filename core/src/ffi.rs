@@ -321,6 +321,77 @@ pub unsafe extern "C" fn opencam_connect_usb(handle: EngineHandle) -> *mut c_cha
     .unwrap_or_else(|_| to_c_string("panic in connect_usb".into()))
 }
 
+/// Start QUIC desktop receiver so phones can scan the PC QR code and push video directly.
+/// Returns bound port (> 0) on success or `0` on failure.
+///
+/// # Safety
+/// `handle` must be valid and `name` must be null or a valid UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn opencam_start_receiver(
+    handle: EngineHandle,
+    name: *const c_char,
+    port: u16,
+) -> u16 {
+    if handle.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Validated non-null `Engine` handle.
+        let engine = unsafe { &*handle };
+        let label = match cstr_to_str(name) {
+            "" => "OpenCam PC",
+            s => s,
+        };
+        engine.start_receiver(label, port).unwrap_or(0)
+    }))
+    .unwrap_or(0)
+}
+
+/// Phone-side dialer: stream camera frames to a Desktop QR URI. Returns empty string on success.
+///
+/// # Safety
+/// `handle` must be valid and `name`/`uri` must be valid UTF-8 C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn opencam_stream_to_uri(
+    handle: EngineHandle,
+    name: *const c_char,
+    uri: *const c_char,
+) -> *mut c_char {
+    if handle.is_null() {
+        return to_c_string("null handle".into());
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Validated non-null `Engine` handle.
+        let engine = unsafe { &*handle };
+        let label = match cstr_to_str(name) {
+            "" => "OpenCam Phone",
+            s => s,
+        };
+        match engine.stream_to_uri(label, cstr_to_str(uri)) {
+            Ok(()) => to_c_string(String::new()),
+            Err(err) => to_c_string(format!("{err:#}")),
+        }
+    }))
+    .unwrap_or_else(|_| to_c_string("panic in stream_to_uri".into()))
+}
+
+/// Return OS environment status (VCam readiness, detected USB phone, Wi-Fi/Tailscale) as JSON.
+///
+/// # Safety
+/// `handle` must be valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn opencam_env_json(handle: EngineHandle) -> *mut c_char {
+    if handle.is_null() {
+        return ptr::null_mut();
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Validated non-null `Engine` handle.
+        let engine = unsafe { &*handle };
+        to_c_string(engine.env_status_json())
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
 /// Start QUIC phone host server. Returns bound port (> 0) on success or `0` on failure.
 ///
 /// # Safety

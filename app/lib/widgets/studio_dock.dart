@@ -1,182 +1,379 @@
-import 'dart:ui' as ui;
-
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../controller.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'spectrum_icons.dart';
 
-/// Floating glass top status pill + bottom 4-tab studio dock with progressive disclosure.
-class StudioHud extends StatelessWidget {
-  const StudioHud({super.key, required this.controller});
-
+/// 1:1 Adobe Spectrum 2 vertical left tool rail (64px).
+class StudioVerticalRail extends StatelessWidget {
+  const StudioVerticalRail({super.key, required this.controller});
   final StudioController controller;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Stack(
-          children: [
-            // Top bar: live telemetry pill (left) + virtual cam & role controls (right).
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 180),
-              opacity: c.hudVisible ? 1.0 : 0.0,
-              child: IgnorePointer(
-                ignoring: !c.hudVisible,
-                child: Row(
-                  children: [
-                    _StatusPill(controller: c),
-                    const Spacer(),
-                    if (c.role == AppRole.desktop) ...[
-                      _PillButton(
-                        icon: Icons.sensors_rounded,
-                        label: c.telemetry.vcamActive ? 'Virtual Cam On' : 'Virtual Cam',
-                        active: c.telemetry.vcamActive,
-                        onTap: c.toggleVcam,
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    _PillButton(
-                      icon: c.role == AppRole.desktop
-                          ? Icons.laptop_rounded
-                          : Icons.smartphone_rounded,
-                      label: c.role == AppRole.desktop ? 'Desktop' : 'Phone',
-                      onTap: () => c.switchRole(
-                        c.role == AppRole.desktop ? AppRole.phone : AppRole.desktop,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _IconPill(
-                      icon: Icons.visibility_off_outlined,
-                      tooltip: 'Hide HUD (double-tap canvas to restore)',
-                      onTap: c.toggleHud,
-                    ),
-                  ],
-                ),
-              ),
+    return Container(
+      width: 64,
+      decoration: const BoxDecoration(
+        color: StudioTheme.gray75,
+        border: Border(right: BorderSide(color: StudioTheme.borderSubtle)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 8),
+          _SpectrumRailTool(
+            glyph: SpectrumGlyph.qrCode,
+            label: 'Connect',
+            active: c.activeTab == StudioTab.connect,
+            statusColor:
+                c.telemetry.connected ? StudioTheme.positiveBright : null,
+            onTap: () => c.selectTab(StudioTab.connect),
+          ),
+          _SpectrumRailTool(
+            glyph: SpectrumGlyph.looks,
+            label: 'Looks',
+            active: c.activeTab == StudioTab.looks,
+            onTap: () => c.selectTab(StudioTab.looks),
+          ),
+          _SpectrumRailTool(
+            glyph: SpectrumGlyph.camera,
+            label: 'Camera',
+            active: c.activeTab == StudioTab.camera,
+            onTap: () => c.selectTab(StudioTab.camera),
+          ),
+          _SpectrumRailTool(
+            glyph: SpectrumGlyph.scopes,
+            label: 'Scopes',
+            active: c.activeTab == StudioTab.scopes,
+            onTap: () => c.selectTab(StudioTab.scopes),
+          ),
+          if (c.role == AppRole.desktop)
+            _SpectrumRailTool(
+              glyph: SpectrumGlyph.broadcast,
+              label: 'Output',
+              active: c.activeTab == StudioTab.output,
+              statusColor:
+                  c.telemetry.vcamActive ? StudioTheme.positiveBright : null,
+              onTap: () => c.selectTab(StudioTab.output),
             ),
+          const Spacer(),
+          const Divider(height: 1, color: StudioTheme.borderSubtle),
+          const SizedBox(height: 6),
+          _SpectrumRailTool(
+            glyph: SpectrumGlyph.grid,
+            label: 'Grid',
+            active: c.showGrid,
+            onTap: c.toggleGrid,
+          ),
+          _SpectrumRailTool(
+            glyph: c.role == AppRole.desktop
+                ? SpectrumGlyph.laptop
+                : SpectrumGlyph.phone,
+            label: c.role == AppRole.desktop ? 'PC' : 'Phone',
+            active: false,
+            onTap: () => c.switchRole(
+              c.role == AppRole.desktop ? AppRole.phone : AppRole.desktop,
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}
 
-            // Bottom floating panel + 4-button dock.
-            Align(
-              alignment: Alignment.bottomCenter,
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 180),
-                opacity: c.hudVisible ? 1.0 : 0.0,
-                child: IgnorePointer(
-                  ignoring: !c.hudVisible,
-                  child: Column(
+class _SpectrumRailTool extends StatelessWidget {
+  const _SpectrumRailTool({
+    required this.glyph,
+    required this.label,
+    required this.active,
+    this.statusColor,
+    required this.onTap,
+  });
+
+  final SpectrumGlyph glyph;
+  final String label;
+  final bool active;
+  final Color? statusColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      child: Tooltip(
+        message: label,
+        waitDuration: const Duration(milliseconds: 500),
+        child: Material(
+          color: active ? StudioTheme.gray200 : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            hoverColor: StudioTheme.gray200,
+            onTap: onTap,
+            child: SizedBox(
+              width: 52,
+              height: 48,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  if (active)
+                    Positioned(
+                      left: 0,
+                      top: 10,
+                      bottom: 10,
+                      child: Container(
+                        width: 2.5,
+                        decoration: BoxDecoration(
+                          color: StudioTheme.blueAccentHover,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (c.activeTab != null) ...[
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 340),
-                          child: _GlassCard(
-                            padding: const EdgeInsets.all(16),
-                            child: SingleChildScrollView(
-                              child: _PanelContent(controller: c),
-                            ),
-                          ),
+                      SpectrumIcon(
+                        glyph,
+                        size: 18,
+                        color: active
+                            ? StudioTheme.gray900
+                            : StudioTheme.gray700,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight:
+                              active ? FontWeight.w600 : FontWeight.w500,
+                          color: active
+                              ? StudioTheme.gray900
+                              : StudioTheme.gray700,
+                          letterSpacing: 0.1,
                         ),
-                        const SizedBox(height: 10),
-                      ],
-                      _BottomDock(controller: c),
+                      ),
                     ],
                   ),
-                ),
+                  if (statusColor != null)
+                    Positioned(
+                      top: 6,
+                      right: 8,
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: statusColor,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.controller});
+/// 1:1 Adobe Spectrum 2 application header bar (44px).
+class StudioTopBar extends StatelessWidget {
+  const StudioTopBar({super.key, required this.controller});
   final StudioController controller;
 
   @override
   Widget build(BuildContext context) {
-    final t = controller.telemetry;
+    final c = controller;
+    final t = c.telemetry;
     final live = t.connected;
-    final res = t.width > 0 ? '${t.height}p' : 'Standby';
+    final res = t.width > 0 ? '${t.width}×${t.height}' : 'Waiting for phone';
     final fps = t.fps > 0.5 ? ' · ${t.fps.round()} fps' : '';
     final rtt = t.rttMs > 0.1 ? ' · ${t.rttMs.toStringAsFixed(1)} ms' : '';
 
-    return GestureDetector(
-      onTap: () => controller.toggleTab(StudioTab.connect),
-      child: _GlassCard(
-        radius: 999,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: live ? StudioTheme.accent : StudioTheme.textMuted,
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: const BoxDecoration(
+        color: StudioTheme.gray75,
+        border: Border(bottom: BorderSide(color: StudioTheme.borderSubtle)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 540;
+          return Row(
+            children: [
+              const SpectrumIcon(
+                SpectrumGlyph.aperture,
+                size: 18,
+                color: StudioTheme.gray900,
               ),
-            ),
-            const SizedBox(width: 9),
-            Text(
-              t.peerName.isNotEmpty ? t.peerName : 'OpenCam',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '$res$fps$rtt',
-              style: const TextStyle(fontSize: 12, color: StudioTheme.textMuted),
-            ),
-          ],
-        ),
+              const SizedBox(width: 8),
+              const Text(
+                'OpenCam',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: StudioTheme.gray900,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              if (!compact) ...[
+                const SizedBox(width: 12),
+                Container(width: 1, height: 16, color: StudioTheme.borderSubtle),
+                const SizedBox(width: 12),
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: live ? StudioTheme.positiveBright : StudioTheme.notice,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    t.peerName.isNotEmpty
+                        ? '${t.peerName}  ·  $res$fps$rtt'
+                        : '$res$fps$rtt',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: StudioTheme.gray700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ] else
+                const Spacer(),
+              const SizedBox(width: 8),
+              if (c.role == AppRole.desktop)
+                _SpectrumHeaderPill(
+                  glyph: SpectrumGlyph.broadcast,
+                  label: compact
+                      ? (t.vcamActive ? 'VCam On' : 'VCam')
+                      : (t.vcamActive ? 'Virtual Cam Live' : 'Virtual Cam'),
+                  active: t.vcamActive,
+                  activeColor: StudioTheme.positive,
+                  onTap: c.toggleVcam,
+                ),
+              if (c.role == AppRole.phone)
+                _SpectrumHeaderPill(
+                  glyph: SpectrumGlyph.qrScan,
+                  label: c.scanningQr
+                      ? 'Scanning…'
+                      : (compact ? 'Scan QR' : 'Scan PC Code'),
+                  active: c.scanningQr,
+                  activeColor: StudioTheme.blueAccent,
+                  onTap: c.toggleQrScan,
+                ),
+              if (c.activeTab != null) ...[
+                const SizedBox(width: 6),
+                _SpectrumQuietIconBtn(
+                  glyph: SpectrumGlyph.chevronLeft,
+                  tooltip: 'Collapse panel',
+                  onTap: c.closePanel,
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _BottomDock extends StatelessWidget {
-  const _BottomDock({required this.controller});
+/// 1:1 Adobe Spectrum 2 docked side inspector panel (296px).
+class StudioInspectorPanel extends StatelessWidget {
+  const StudioInspectorPanel({
+    super.key,
+    required this.controller,
+    this.compact = false,
+  });
+  final StudioController controller;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = controller.activeTab;
+    if (tab == null) return const SizedBox.shrink();
+
+    return Container(
+      width: compact ? double.infinity : 296,
+      decoration: BoxDecoration(
+        color: StudioTheme.gray100,
+        border: Border(
+          right: compact
+              ? BorderSide.none
+              : const BorderSide(color: StudioTheme.borderSubtle),
+          top: compact
+              ? const BorderSide(color: StudioTheme.borderSubtle)
+              : BorderSide.none,
+        ),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+        children: [
+          switch (tab) {
+            StudioTab.connect => _ConnectSection(controller: controller),
+            StudioTab.looks => _LooksSection(controller: controller),
+            StudioTab.camera => _CameraSection(controller: controller),
+            StudioTab.scopes => _ScopesSection(controller: controller),
+            StudioTab.output => _OutputSection(controller: controller),
+          },
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact Spectrum bottom bar for narrow phone screens.
+class StudioMobileNav extends StatelessWidget {
+  const StudioMobileNav({super.key, required this.controller});
   final StudioController controller;
 
   @override
   Widget build(BuildContext context) {
-    return _GlassCard(
-      radius: 999,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    final c = controller;
+    return Container(
+      height: 56,
+      decoration: const BoxDecoration(
+        color: StudioTheme.gray75,
+        border: Border(top: BorderSide(color: StudioTheme.borderSubtle)),
+      ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _DockTab(
-            icon: Icons.auto_awesome_outlined,
-            label: 'Looks',
-            active: controller.activeTab == StudioTab.looks,
-            onTap: () => controller.toggleTab(StudioTab.looks),
-          ),
-          _DockTab(
-            icon: Icons.camera_outlined,
-            label: 'Camera',
-            active: controller.activeTab == StudioTab.camera,
-            onTap: () => controller.toggleTab(StudioTab.camera),
-          ),
-          _DockTab(
-            icon: Icons.grid_on_rounded,
-            label: 'Scopes',
-            active: controller.activeTab == StudioTab.scopes,
-            onTap: () => controller.toggleTab(StudioTab.scopes),
-          ),
-          _DockTab(
-            icon: Icons.wifi_tethering_rounded,
+          _MobileNavBtn(
+            glyph: SpectrumGlyph.qrScan,
             label: 'Connect',
-            active: controller.activeTab == StudioTab.connect,
-            onTap: () => controller.toggleTab(StudioTab.connect),
+            active: c.activeTab == StudioTab.connect,
+            onTap: () => c.selectTab(StudioTab.connect),
+          ),
+          _MobileNavBtn(
+            glyph: SpectrumGlyph.looks,
+            label: 'Looks',
+            active: c.activeTab == StudioTab.looks,
+            onTap: () => c.selectTab(StudioTab.looks),
+          ),
+          _MobileNavBtn(
+            glyph: SpectrumGlyph.camera,
+            label: 'Camera',
+            active: c.activeTab == StudioTab.camera,
+            onTap: () => c.selectTab(StudioTab.camera),
+          ),
+          _MobileNavBtn(
+            glyph: SpectrumGlyph.scopes,
+            label: 'Scopes',
+            active: c.activeTab == StudioTab.scopes,
+            onTap: () => c.selectTab(StudioTab.scopes),
           ),
         ],
       ),
@@ -184,15 +381,15 @@ class _BottomDock extends StatelessWidget {
   }
 }
 
-class _DockTab extends StatelessWidget {
-  const _DockTab({
-    required this.icon,
+class _MobileNavBtn extends StatelessWidget {
+  const _MobileNavBtn({
+    required this.glyph,
     required this.label,
     required this.active,
     required this.onTap,
   });
 
-  final IconData icon;
+  final SpectrumGlyph glyph;
   final String label;
   final bool active;
   final VoidCallback onTap;
@@ -200,30 +397,25 @@ class _DockTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(6),
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          color: active ? Colors.white.withValues(alpha: 0.12) : Colors.transparent,
-        ),
-        child: Row(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 16,
-              color: active ? StudioTheme.accent : StudioTheme.textMuted,
+            SpectrumIcon(
+              glyph,
+              size: 18,
+              color: active ? StudioTheme.blueAccentHover : StudioTheme.gray700,
             ),
-            const SizedBox(width: 7),
+            const SizedBox(height: 3),
             Text(
               label,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 10.5,
                 fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? StudioTheme.textPrimary : StudioTheme.textMuted,
+                color: active ? StudioTheme.gray900 : StudioTheme.gray700,
               ),
             ),
           ],
@@ -233,367 +425,15 @@ class _DockTab extends StatelessWidget {
   }
 }
 
-class _PanelContent extends StatelessWidget {
-  const _PanelContent({required this.controller});
+class _ConnectSection extends StatefulWidget {
+  const _ConnectSection({required this.controller});
   final StudioController controller;
 
   @override
-  Widget build(BuildContext context) {
-    return switch (controller.activeTab!) {
-      StudioTab.looks => _LooksPanel(controller: controller),
-      StudioTab.camera => _CameraPanel(controller: controller),
-      StudioTab.scopes => _ScopesPanel(controller: controller),
-      StudioTab.connect => _ConnectPanel(controller: controller),
-    };
-  }
+  State<_ConnectSection> createState() => _ConnectSectionState();
 }
 
-class _LooksPanel extends StatelessWidget {
-  const _LooksPanel({required this.controller});
-  final StudioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final l = c.look;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Text('Looks & WGSL Shaders',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            TextButton(
-              onPressed: c.resetLook,
-              style: TextButton.styleFrom(
-                foregroundColor: StudioTheme.textMuted,
-                visualDensity: VisualDensity.compact,
-              ),
-              child: const Text('Reset'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: kLookPresets.map((p) {
-            final selected = c.activePreset == p.name;
-            return GestureDetector(
-              onTap: () => c.applyPreset(p),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  color: selected
-                      ? Colors.white.withValues(alpha: 0.14)
-                      : Colors.white.withValues(alpha: 0.04),
-                  border: Border.all(
-                    color: selected ? StudioTheme.accent : StudioTheme.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Color(p.swatch),
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(p.name, style: const TextStyle(fontSize: 12.5)),
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 12),
-        _StudioSlider(
-          label: 'Exposure',
-          value: l.exposure,
-          min: -2.0,
-          max: 2.0,
-          display: '${l.exposure >= 0 ? '+' : ''}${l.exposure.toStringAsFixed(2)} EV',
-          onChanged: (v) => c.updateLook(l.copyWith(exposure: v)),
-        ),
-        _StudioSlider(
-          label: 'Contrast',
-          value: l.contrast,
-          min: 0.5,
-          max: 1.8,
-          display: '${(l.contrast * 100).round()}%',
-          onChanged: (v) => c.updateLook(l.copyWith(contrast: v)),
-        ),
-        _StudioSlider(
-          label: 'Saturation',
-          value: l.saturation,
-          min: 0.0,
-          max: 2.0,
-          display: '${(l.saturation * 100).round()}%',
-          onChanged: (v) => c.updateLook(l.copyWith(saturation: v)),
-        ),
-        _StudioSlider(
-          label: 'Warmth',
-          value: l.warmth,
-          min: -1.0,
-          max: 1.0,
-          display: '${(l.warmth * 100).round()}',
-          onChanged: (v) => c.updateLook(l.copyWith(warmth: v)),
-        ),
-        _StudioSlider(
-          label: 'Tint',
-          value: l.tint,
-          min: -1.0,
-          max: 1.0,
-          display: '${(l.tint * 100).round()}',
-          onChanged: (v) => c.updateLook(l.copyWith(tint: v)),
-        ),
-        _StudioSlider(
-          label: 'Sharpen',
-          value: l.sharpen,
-          min: 0.0,
-          max: 1.5,
-          display: '${(l.sharpen * 100).round()}%',
-          onChanged: (v) => c.updateLook(l.copyWith(sharpen: v)),
-        ),
-        _StudioSlider(
-          label: 'Vignette',
-          value: l.vignette,
-          min: 0.0,
-          max: 1.0,
-          display: '${(l.vignette * 100).round()}%',
-          onChanged: (v) => c.updateLook(l.copyWith(vignette: v)),
-        ),
-        _StudioSlider(
-          label: 'Lens Curve',
-          value: l.distortion,
-          min: -0.45,
-          max: 0.45,
-          display: '${(l.distortion * 100).round()}',
-          onChanged: (v) => c.updateLook(l.copyWith(distortion: v)),
-        ),
-      ],
-    );
-  }
-}
-
-class _CameraPanel extends StatelessWidget {
-  const _CameraPanel({required this.controller});
-  final StudioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final cam = c.camera;
-    final l = c.look;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Camera & Optics',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _ChipToggle(
-              label: '720p',
-              active: cam.height == 720,
-              onTap: () => c.updateCamera(cam.copyWith(width: 1280, height: 720)),
-            ),
-            _ChipToggle(
-              label: '1080p',
-              active: cam.height == 1080,
-              onTap: () => c.updateCamera(cam.copyWith(width: 1920, height: 1080)),
-            ),
-            _ChipToggle(
-              label: '4K',
-              active: cam.height == 2160,
-              onTap: () => c.updateCamera(cam.copyWith(width: 3840, height: 2160)),
-            ),
-            _ChipToggle(
-              label: '${cam.fps} fps',
-              active: cam.fps == 60,
-              onTap: () => c.updateCamera(cam.copyWith(fps: cam.fps == 60 ? 30 : 60)),
-            ),
-            _ChipToggle(
-              label: 'H.264',
-              active: cam.codec == 'h264',
-              onTap: () => c.updateCamera(cam.copyWith(codec: 'h264')),
-            ),
-            _ChipToggle(
-              label: 'HEVC',
-              active: cam.codec == 'hevc',
-              onTap: () => c.updateCamera(cam.copyWith(codec: 'hevc')),
-            ),
-            _ChipToggle(
-              label: 'AV1',
-              active: cam.codec == 'av1',
-              onTap: () => c.updateCamera(cam.copyWith(codec: 'av1')),
-            ),
-            _ChipToggle(
-              label: 'Mirror',
-              active: l.mirror,
-              onTap: () =>
-                  c.updateLook(l.copyWith(mirror: !l.mirror), clearPreset: false),
-            ),
-            _ChipToggle(
-              label: 'Rotate ${l.rotationTurns * 90}°',
-              active: l.rotationTurns != 0,
-              onTap: () => c.updateLook(
-                l.copyWith(rotationTurns: (l.rotationTurns + 1) % 4),
-                clearPreset: false,
-              ),
-            ),
-            _ChipToggle(
-              label: 'Torch',
-              active: cam.torch,
-              onTap: () => c.updateCamera(cam.copyWith(torch: !cam.torch)),
-            ),
-            _ChipToggle(
-              label: 'Auto AE',
-              active: cam.autoExposure,
-              onTap: () =>
-                  c.updateCamera(cam.copyWith(autoExposure: !cam.autoExposure)),
-            ),
-            _ChipToggle(
-              label: 'Auto AF',
-              active: cam.autoFocus,
-              onTap: () =>
-                  c.updateCamera(cam.copyWith(autoFocus: !cam.autoFocus)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        _StudioSlider(
-          label: 'Zoom',
-          value: cam.zoom,
-          min: 1.0,
-          max: 8.0,
-          display: '${cam.zoom.toStringAsFixed(1)}×',
-          onChanged: (v) => c.updateCamera(cam.copyWith(zoom: v)),
-        ),
-        _StudioSlider(
-          label: 'ISO',
-          value: cam.iso.toDouble(),
-          min: 50,
-          max: 3200,
-          display: cam.autoExposure ? 'Auto' : '${cam.iso}',
-          onChanged: (v) => c.updateCamera(
-              cam.copyWith(autoExposure: false, iso: v.round())),
-        ),
-        _StudioSlider(
-          label: 'Shutter',
-          value: cam.shutterUs.toDouble(),
-          min: 500,
-          max: 33333,
-          display: cam.autoExposure
-              ? 'Auto'
-              : '1/${(1000000 / cam.shutterUs).round()}s',
-          onChanged: (v) => c.updateCamera(
-              cam.copyWith(autoExposure: false, shutterUs: v.round())),
-        ),
-        _StudioSlider(
-          label: 'Focus',
-          value: cam.focusDistance,
-          min: 0.0,
-          max: 10.0,
-          display: cam.autoFocus ? 'AF' : '${cam.focusDistance.toStringAsFixed(1)} D',
-          onChanged: (v) => c.updateCamera(
-              cam.copyWith(autoFocus: false, focusDistance: v)),
-        ),
-      ],
-    );
-  }
-}
-
-class _ScopesPanel extends StatelessWidget {
-  const _ScopesPanel({required this.controller});
-  final StudioController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = controller;
-    final l = c.look;
-    final t = c.telemetry;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Scopes & Pipeline Telemetry',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _ChipToggle(
-              label: 'Rule of Thirds Grid',
-              active: c.showGrid,
-              onTap: c.toggleGrid,
-            ),
-            _ChipToggle(
-              label: 'Focus Peaking',
-              active: l.peaking > 0.01,
-              onTap: () => c.updateLook(
-                l.copyWith(peaking: l.peaking > 0.01 ? 0.0 : 0.75),
-                clearPreset: false,
-              ),
-            ),
-            _ChipToggle(
-              label: 'Zebra 92%',
-              active: l.zebra > 0.01,
-              onTap: () => c.updateLook(
-                l.copyWith(zebra: l.zebra > 0.01 ? 0.0 : 0.92),
-                clearPreset: false,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: StudioTheme.border),
-          ),
-          child: Wrap(
-            spacing: 20,
-            runSpacing: 8,
-            children: [
-              _Metric('GPU Shader', t.gpuBackend.isEmpty ? 'cpu' : t.gpuBackend),
-              _Metric('Transport', t.mode),
-              _Metric('Resolution', '${t.width}×${t.height}'),
-              _Metric('Rate', '${t.fps.toStringAsFixed(1)} fps'),
-              _Metric('RTT', '${t.rttMs.toStringAsFixed(1)} ms'),
-              _Metric('Bitrate', '${t.bitrateMbps.toStringAsFixed(1)} Mbps'),
-              _Metric('Dropped', '${t.framesDropped}'),
-              _Metric('Virtual Cam', t.vcamActive ? t.vcamDevice : 'Off'),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ConnectPanel extends StatefulWidget {
-  const _ConnectPanel({required this.controller});
-  final StudioController controller;
-
-  @override
-  State<_ConnectPanel> createState() => _ConnectPanelState();
-}
-
-class _ConnectPanelState extends State<_ConnectPanel> {
+class _ConnectSectionState extends State<_ConnectSection> {
   final _uriCtrl = TextEditingController();
 
   @override
@@ -609,128 +449,169 @@ class _ConnectPanelState extends State<_ConnectPanel> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Pair with Desktop (QUIC TLS 1.3)',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const _SpectrumHeader('Connect to PC'),
           const SizedBox(height: 12),
-          if (c.pairingUri.isNotEmpty)
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: QrImageView(data: c.pairingUri, size: 112),
+          SpectrumPillButton(
+            label: c.scanningQr ? 'Stop Scanning' : 'Scan PC QR Code',
+            glyph: SpectrumGlyph.qrScan,
+            primary: true,
+            expanded: true,
+            onTap: c.toggleQrScan,
+          ),
+          const SizedBox(height: 16),
+          const _FieldLabel('PC Pairing Link'),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _uriCtrl,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: _spectrumInput('opencam2://...'),
+                  onSubmitted: c.streamToPcUri,
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Scan or paste this link on your PC over Wi-Fi, USB, or Tailscale:',
-                        style: TextStyle(
-                            fontSize: 12, color: StudioTheme.textMuted),
-                      ),
-                      const SizedBox(height: 8),
-                      SelectableText(
-                        c.pairingUri,
-                        style: const TextStyle(
-                            fontSize: 11, fontFamily: 'monospace'),
-                      ),
-                      const SizedBox(height: 8),
-                      _ChipToggle(
-                        label: 'Copy Link',
-                        active: false,
-                        onTap: () =>
-                            Clipboard.setData(ClipboardData(text: c.pairingUri)),
-                      ),
-                    ],
-                  ),
+              ),
+              const SizedBox(width: 6),
+              SpectrumPillButton(
+                label: 'Go',
+                primary: true,
+                onTap: () => c.streamToPcUri(_uriCtrl.text),
+              ),
+            ],
+          ),
+          if (c.pairingUri.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            const _FieldLabel('This phone\'s QR code'),
+            const SizedBox(height: 8),
+            Center(
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
                 ),
-              ],
+                child: QrImageView(data: c.pairingUri, size: 144),
+              ),
             ),
+          ],
         ],
       );
     }
 
+    final isDemo = c.telemetry.mode == 'studio-demo';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const _SpectrumHeader('Connect Phone'),
+        const SizedBox(height: 8),
+        const Text(
+          'Scan with OpenCam on your phone over Wi-Fi or Tailscale.',
+          style: TextStyle(
+              fontSize: 12, color: StudioTheme.gray700, height: 1.4),
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: QrImageView(
+              data: c.pairingUri.isNotEmpty
+                  ? c.pairingUri
+                  : 'opencam2://127.0.0.1:4938',
+              size: 148,
+              backgroundColor: Colors.white,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Row(
           children: [
-            const Text('Connect Phone (QUIC · USB · Tailscale)',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-            const Spacer(),
-            _ChipToggle(
-              label: 'USB (ADB)',
-              active: false,
-              onTap: c.connectUsb,
+            Expanded(
+              child: SpectrumPillButton(
+                label: 'Copy Link',
+                glyph: SpectrumGlyph.copy,
+                expanded: true,
+                onTap: () =>
+                    Clipboard.setData(ClipboardData(text: c.pairingUri)),
+              ),
             ),
             const SizedBox(width: 8),
-            _ChipToggle(
-              label: 'Test Sensor',
-              active: c.telemetry.mode == 'studio-demo',
-              onTap: c.startStudioDemo,
+            Expanded(
+              child: SpectrumPillButton(
+                label: isDemo ? 'Stop Test' : 'Test Cam',
+                glyph: isDemo ? SpectrumGlyph.stop : SpectrumGlyph.play,
+                primary: isDemo,
+                expanded: true,
+                onTap: c.toggleStudioDemo,
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
+        const Divider(height: 1, color: StudioTheme.borderSubtle),
+        const SizedBox(height: 14),
+        const _FieldLabel('USB Cable'),
+        const SizedBox(height: 6),
+        SpectrumPillButton(
+          label: c.env.usbPhone.isNotEmpty
+              ? 'Connect ${c.env.usbPhone}'
+              : 'Connect USB Phone',
+          glyph: SpectrumGlyph.usb,
+          primary: true,
+          expanded: true,
+          onTap: c.connectUsb,
+        ),
         if (c.peers.isNotEmpty) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: c.peers
-                .map(
-                  (p) => _ChipToggle(
-                    label: '${p.name} (${p.host})',
-                    active: c.telemetry.peerAddr.startsWith(p.host),
-                    onTap: () => c.connectPeer(p),
-                  ),
-                )
-                .toList(),
+          const SizedBox(height: 16),
+          const _FieldLabel('Phones on Network'),
+          const SizedBox(height: 6),
+          ...c.peers.map(
+            (p) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _SpectrumListRow(
+                title: p.name,
+                subtitle: p.host,
+                selected: c.telemetry.peerAddr.startsWith(p.host),
+                onTap: () => c.connectPeer(p),
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
         ],
+        const SizedBox(height: 16),
+        const _FieldLabel('Manual Link'),
+        const SizedBox(height: 6),
         Row(
           children: [
             Expanded(
               child: TextField(
                 controller: _uriCtrl,
-                style: const TextStyle(fontSize: 12.5),
-                decoration: InputDecoration(
-                  hintText: 'opencam2://host:4938?fp=...',
-                  hintStyle: const TextStyle(color: StudioTheme.textMuted),
-                  isDense: true,
-                  filled: true,
-                  fillColor: Colors.white.withValues(alpha: 0.05),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: StudioTheme.border),
-                  ),
-                ),
+                style: const TextStyle(fontSize: 12),
+                decoration: _spectrumInput('opencam2://host:4938?...'),
                 onSubmitted: c.connectUri,
               ),
             ),
-            const SizedBox(width: 8),
-            FilledButton(
-              onPressed: () => c.connectUri(_uriCtrl.text),
-              child: const Text('Connect'),
+            const SizedBox(width: 6),
+            SpectrumPillButton(
+              label: 'Join',
+              onTap: () => c.connectUri(_uriCtrl.text),
             ),
           ],
         ),
         if (c.telemetry.lastError.isNotEmpty || c.statusMessage.isNotEmpty) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Text(
             c.telemetry.lastError.isNotEmpty
                 ? c.telemetry.lastError
                 : c.statusMessage,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 11.5,
               color: c.telemetry.lastError.isNotEmpty
-                  ? StudioTheme.danger
-                  : StudioTheme.textMuted,
+                  ? StudioTheme.negative
+                  : StudioTheme.gray700,
+              height: 1.35,
             ),
           ),
         ],
@@ -739,14 +620,479 @@ class _ConnectPanelState extends State<_ConnectPanel> {
   }
 }
 
-class _StudioSlider extends StatelessWidget {
-  const _StudioSlider({
+class _LooksSection extends StatelessWidget {
+  const _LooksSection({required this.controller});
+  final StudioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final l = c.look;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SpectrumHeader(
+          'Looks & Shaders',
+          trailing: _SpectrumQuietIconBtn(
+            glyph: SpectrumGlyph.reset,
+            tooltip: 'Reset all adjustments',
+            onTap: c.resetLook,
+          ),
+        ),
+        const SizedBox(height: 12),
+        const _FieldLabel('Presets'),
+        const SizedBox(height: 8),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+          childAspectRatio: 3.1,
+          children: kLookPresets.map((p) {
+            final selected = c.activePreset == p.name;
+            return _PresetTile(
+              name: p.name,
+              swatch: Color(p.swatch),
+              selected: selected,
+              onTap: () => c.applyPreset(p),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 16),
+        const Divider(height: 1, color: StudioTheme.borderSubtle),
+        const SizedBox(height: 14),
+        const _FieldLabel('Light & Color'),
+        const SizedBox(height: 8),
+        _SpectrumSlider(
+          label: 'Exposure',
+          value: l.exposure,
+          min: -2.0,
+          max: 2.0,
+          display:
+              '${l.exposure >= 0 ? '+' : ''}${l.exposure.toStringAsFixed(2)}',
+          onChanged: (v) => c.updateLook(l.copyWith(exposure: v)),
+          onReset: () => c.updateLook(l.copyWith(exposure: 0.0)),
+        ),
+        _SpectrumSlider(
+          label: 'Contrast',
+          value: l.contrast,
+          min: 0.5,
+          max: 1.8,
+          display: '${(l.contrast * 100).round()}%',
+          onChanged: (v) => c.updateLook(l.copyWith(contrast: v)),
+          onReset: () => c.updateLook(l.copyWith(contrast: 1.0)),
+        ),
+        _SpectrumSlider(
+          label: 'Saturation',
+          value: l.saturation,
+          min: 0.0,
+          max: 2.0,
+          display: '${(l.saturation * 100).round()}%',
+          onChanged: (v) => c.updateLook(l.copyWith(saturation: v)),
+          onReset: () => c.updateLook(l.copyWith(saturation: 1.0)),
+        ),
+        _SpectrumSlider(
+          label: 'Temperature',
+          value: l.warmth,
+          min: -1.0,
+          max: 1.0,
+          display: '${(l.warmth * 100).round()}',
+          onChanged: (v) => c.updateLook(l.copyWith(warmth: v)),
+          onReset: () => c.updateLook(l.copyWith(warmth: 0.0)),
+        ),
+        _SpectrumSlider(
+          label: 'Tint',
+          value: l.tint,
+          min: -1.0,
+          max: 1.0,
+          display: '${(l.tint * 100).round()}',
+          onChanged: (v) => c.updateLook(l.copyWith(tint: v)),
+          onReset: () => c.updateLook(l.copyWith(tint: 0.0)),
+        ),
+        const SizedBox(height: 12),
+        const Divider(height: 1, color: StudioTheme.borderSubtle),
+        const SizedBox(height: 14),
+        const _FieldLabel('Detail & Optics'),
+        const SizedBox(height: 8),
+        _SpectrumSlider(
+          label: 'Sharpen',
+          value: l.sharpen,
+          min: 0.0,
+          max: 1.5,
+          display: '${(l.sharpen * 100).round()}%',
+          onChanged: (v) => c.updateLook(l.copyWith(sharpen: v)),
+          onReset: () => c.updateLook(l.copyWith(sharpen: 0.0)),
+        ),
+        _SpectrumSlider(
+          label: 'Vignette',
+          value: l.vignette,
+          min: 0.0,
+          max: 1.0,
+          display: '${(l.vignette * 100).round()}%',
+          onChanged: (v) => c.updateLook(l.copyWith(vignette: v)),
+          onReset: () => c.updateLook(l.copyWith(vignette: 0.0)),
+        ),
+        _SpectrumSlider(
+          label: 'Distortion',
+          value: l.distortion,
+          min: -0.45,
+          max: 0.45,
+          display: '${(l.distortion * 100).round()}',
+          onChanged: (v) => c.updateLook(l.copyWith(distortion: v)),
+          onReset: () => c.updateLook(l.copyWith(distortion: 0.0)),
+        ),
+      ],
+    );
+  }
+}
+
+class _CameraSection extends StatelessWidget {
+  const _CameraSection({required this.controller});
+  final StudioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final cam = c.camera;
+    final l = c.look;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SpectrumHeader('Camera & Codec'),
+        const SizedBox(height: 12),
+        const _FieldLabel('Resolution'),
+        const SizedBox(height: 6),
+        _SpectrumActionGroup<int>(
+          value: cam.height,
+          items: const [
+            (720, '720p'),
+            (1080, '1080p'),
+            (2160, '4K'),
+          ],
+          onSelected: (h) {
+            final w = h == 2160 ? 3840 : (h == 1080 ? 1920 : 1280);
+            c.updateCamera(cam.copyWith(width: w, height: h));
+          },
+        ),
+        const SizedBox(height: 12),
+        const _FieldLabel('Frame Rate'),
+        const SizedBox(height: 6),
+        _SpectrumActionGroup<int>(
+          value: cam.fps,
+          items: const [
+            (30, '30 fps'),
+            (60, '60 fps'),
+          ],
+          onSelected: (fps) => c.updateCamera(cam.copyWith(fps: fps)),
+        ),
+        const SizedBox(height: 12),
+        const _FieldLabel('Video Codec'),
+        const SizedBox(height: 6),
+        _SpectrumActionGroup<String>(
+          value: cam.codec,
+          items: const [
+            ('hevc', 'HEVC'),
+            ('av1', 'AV1'),
+            ('h264', 'H.264'),
+          ],
+          onSelected: (codec) => c.updateCamera(cam.copyWith(codec: codec)),
+        ),
+        const SizedBox(height: 16),
+        const Divider(height: 1, color: StudioTheme.borderSubtle),
+        const SizedBox(height: 12),
+        const _FieldLabel('Framing & Sensor'),
+        const SizedBox(height: 6),
+        _SpectrumSwitchRow(
+          label: 'Mirror Image',
+          value: l.mirror,
+          onChanged: (v) =>
+              c.updateLook(l.copyWith(mirror: v), clearPreset: false),
+        ),
+        _SpectrumSwitchRow(
+          label: 'Auto Exposure',
+          value: cam.autoExposure,
+          onChanged: (v) => c.updateCamera(cam.copyWith(autoExposure: v)),
+        ),
+        _SpectrumSwitchRow(
+          label: 'Auto Focus',
+          value: cam.autoFocus,
+          onChanged: (v) => c.updateCamera(cam.copyWith(autoFocus: v)),
+        ),
+        _SpectrumSwitchRow(
+          label: 'Camera Torch',
+          value: cam.torch,
+          onChanged: (v) => c.updateCamera(cam.copyWith(torch: v)),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Rotation',
+                  style: TextStyle(fontSize: 12.5, color: StudioTheme.gray700)),
+            ),
+            SpectrumPillButton(
+              label: '${l.rotationTurns * 90}°',
+              onTap: () => c.updateLook(
+                l.copyWith(rotationTurns: (l.rotationTurns + 1) % 4),
+                clearPreset: false,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _SpectrumSlider(
+          label: 'Zoom',
+          value: cam.zoom,
+          min: 1.0,
+          max: 8.0,
+          display: '${cam.zoom.toStringAsFixed(1)}×',
+          onChanged: (v) => c.updateCamera(cam.copyWith(zoom: v)),
+          onReset: () => c.updateCamera(cam.copyWith(zoom: 1.0)),
+        ),
+        _SpectrumSlider(
+          label: 'ISO',
+          value: cam.iso.toDouble(),
+          min: 50,
+          max: 3200,
+          display: cam.autoExposure ? 'Auto' : '${cam.iso}',
+          onChanged: (v) => c.updateCamera(
+              cam.copyWith(autoExposure: false, iso: v.round())),
+          onReset: () => c.updateCamera(cam.copyWith(autoExposure: true)),
+        ),
+        _SpectrumSlider(
+          label: 'Shutter',
+          value: cam.shutterUs.toDouble(),
+          min: 500,
+          max: 33333,
+          display: cam.autoExposure
+              ? 'Auto'
+              : '1/${(1000000 / cam.shutterUs).round()}s',
+          onChanged: (v) => c.updateCamera(
+              cam.copyWith(autoExposure: false, shutterUs: v.round())),
+          onReset: () => c.updateCamera(cam.copyWith(autoExposure: true)),
+        ),
+        _SpectrumSlider(
+          label: 'Focus',
+          value: cam.focusDistance,
+          min: 0.0,
+          max: 10.0,
+          display:
+              cam.autoFocus ? 'AF' : '${cam.focusDistance.toStringAsFixed(1)} D',
+          onChanged: (v) =>
+              c.updateCamera(cam.copyWith(autoFocus: false, focusDistance: v)),
+          onReset: () => c.updateCamera(cam.copyWith(autoFocus: true)),
+        ),
+      ],
+    );
+  }
+}
+
+class _ScopesSection extends StatelessWidget {
+  const _ScopesSection({required this.controller});
+  final StudioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final l = c.look;
+    final t = c.telemetry;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SpectrumHeader('Scopes & Telemetry'),
+        const SizedBox(height: 10),
+        _SpectrumSwitchRow(
+          label: 'Rule of Thirds Grid',
+          value: c.showGrid,
+          onChanged: (_) => c.toggleGrid(),
+        ),
+        _SpectrumSwitchRow(
+          label: 'Focus Peaking',
+          value: l.peaking > 0.01,
+          onChanged: (v) => c.updateLook(
+            l.copyWith(peaking: v ? 0.75 : 0.0),
+            clearPreset: false,
+          ),
+        ),
+        _SpectrumSwitchRow(
+          label: 'Highlight Zebra (92%)',
+          value: l.zebra > 0.01,
+          onChanged: (v) => c.updateLook(
+            l.copyWith(zebra: v ? 0.92 : 0.0),
+            clearPreset: false,
+          ),
+        ),
+        const SizedBox(height: 14),
+        const Divider(height: 1, color: StudioTheme.borderSubtle),
+        const SizedBox(height: 14),
+        const _FieldLabel('Pipeline Status'),
+        const SizedBox(height: 8),
+        _SpectrumWell(
+          children: [
+            _StatRow('GPU Backend', t.gpuBackend.isEmpty ? 'cpu' : t.gpuBackend),
+            _StatRow('Transport', t.mode),
+            _StatRow('Resolution', '${t.width} × ${t.height}'),
+            _StatRow('Frame Rate', '${t.fps.toStringAsFixed(1)} fps'),
+            _StatRow('Latency (RTT)', '${t.rttMs.toStringAsFixed(1)} ms'),
+            _StatRow('Bitrate', '${t.bitrateMbps.toStringAsFixed(1)} Mbps'),
+            _StatRow('Dropped', '${t.framesDropped}'),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _OutputSection extends StatelessWidget {
+  const _OutputSection({required this.controller});
+  final StudioController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final v = c.env.vcam;
+    final active = c.telemetry.vcamActive;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SpectrumHeader('Virtual Camera Output'),
+        const SizedBox(height: 8),
+        const Text(
+          'Streams your graded video as a native "OpenCam" webcam into OBS, Zoom, Discord, Meet, and browsers.',
+          style: TextStyle(
+              fontSize: 12, color: StudioTheme.gray700, height: 1.45),
+        ),
+        const SizedBox(height: 14),
+        SpectrumPillButton(
+          label: active ? 'Stop Virtual Camera' : 'Start Virtual Camera',
+          glyph: active ? SpectrumGlyph.stop : SpectrumGlyph.broadcast,
+          primary: true,
+          expanded: true,
+          onTap: c.toggleVcam,
+        ),
+        const SizedBox(height: 14),
+        _SpectrumWell(
+          children: [
+            Row(
+              children: [
+                SpectrumIcon(
+                  v.ready ? SpectrumGlyph.check : SpectrumGlyph.info,
+                  size: 15,
+                  color: v.ready
+                      ? StudioTheme.positiveBright
+                      : StudioTheme.notice,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    v.ready
+                        ? 'Driver ready (${v.os.toUpperCase()})'
+                        : 'One-time driver setup (${v.os.toUpperCase()})',
+                    style: const TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              v.summary.isNotEmpty
+                  ? v.summary
+                  : 'Virtual camera driver ready.',
+              style: const TextStyle(
+                  fontSize: 12, color: StudioTheme.gray700, height: 1.4),
+            ),
+            if (v.setupCommand.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: StudioTheme.gray50,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: StudioTheme.borderSubtle),
+                ),
+                child: SelectableText(
+                  v.setupCommand,
+                  style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SpectrumPillButton(
+                label: 'Copy Command',
+                glyph: SpectrumGlyph.copy,
+                onTap: () =>
+                    Clipboard.setData(ClipboardData(text: v.setupCommand)),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Adobe Spectrum 2 section title with hairline bottom rule.
+class _SpectrumHeader extends StatelessWidget {
+  const _SpectrumHeader(this.title, {this.trailing});
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.only(bottom: 10),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: StudioTheme.borderSubtle)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: StudioTheme.gray900,
+                letterSpacing: -0.15,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+        text,
+        style: const TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          color: StudioTheme.gray700,
+        ),
+      );
+}
+
+/// Authentic Adobe Spectrum 2 slider: top label + tabular readout + thin 2px track + hollow ring thumb.
+class _SpectrumSlider extends StatelessWidget {
+  const _SpectrumSlider({
     required this.label,
     required this.value,
     required this.min,
     required this.max,
     required this.display,
     required this.onChanged,
+    required this.onReset,
   });
 
   final String label;
@@ -755,20 +1101,41 @@ class _StudioSlider extends StatelessWidget {
   final double max;
   final String display;
   final ValueChanged<double> onChanged;
+  final VoidCallback onReset;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 30,
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 78,
-            child: Text(label,
-                style: const TextStyle(
-                    fontSize: 12, color: StudioTheme.textMuted)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: StudioTheme.gray700,
+                  ),
+                ),
+              ),
+              GestureDetector(
+                onDoubleTap: onReset,
+                child: Text(
+                  display,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: StudioTheme.gray800,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
           ),
-          Expanded(
+          SizedBox(
+            height: 24,
             child: Slider(
               value: value.clamp(min, max),
               min: min,
@@ -776,13 +1143,451 @@ class _StudioSlider extends StatelessWidget {
               onChanged: onChanged,
             ),
           ),
-          SizedBox(
-            width: 64,
+        ],
+      ),
+    );
+  }
+}
+
+/// Authentic Adobe Spectrum 2 joined segmented ActionGroup.
+class _SpectrumActionGroup<T> extends StatelessWidget {
+  const _SpectrumActionGroup({
+    required this.value,
+    required this.items,
+    required this.onSelected,
+  });
+
+  final T value;
+  final List<(T, String)> items;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 30,
+      decoration: BoxDecoration(
+        color: StudioTheme.gray200,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: StudioTheme.borderControl),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0)
+              Container(width: 1, color: StudioTheme.borderControl),
+            Expanded(
+              child: InkWell(
+                onTap: () => onSelected(items[i].$1),
+                child: Container(
+                  alignment: Alignment.center,
+                  color: items[i].$1 == value
+                      ? StudioTheme.blueAccent
+                      : Colors.transparent,
+                  child: Text(
+                    items[i].$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: items[i].$1 == value
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: items[i].$1 == value
+                          ? StudioTheme.gray900
+                          : StudioTheme.gray800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Adobe Spectrum 2 preset swatch tile (Lightroom style).
+class _PresetTile extends StatelessWidget {
+  const _PresetTile({
+    required this.name,
+    required this.swatch,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final Color swatch;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(5),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: selected ? StudioTheme.gray300 : StudioTheme.gray200,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: selected
+                ? StudioTheme.blueAccentHover
+                : StudioTheme.borderSubtle,
+            width: selected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: swatch,
+                border: Border.all(color: Colors.white24, width: 0.75),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? StudioTheme.gray900 : StudioTheme.gray800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Adobe Spectrum 2 toggle switch row.
+class _SpectrumSwitchRow extends StatelessWidget {
+  const _SpectrumSwitchRow({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style:
+                    const TextStyle(fontSize: 12.5, color: StudioTheme.gray800),
+              ),
+            ),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: 30,
+              height: 16,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                color: value ? StudioTheme.blueAccent : StudioTheme.gray300,
+                border: Border.all(
+                  color: value
+                      ? StudioTheme.blueAccentHover
+                      : StudioTheme.gray500,
+                ),
+              ),
+              child: Align(
+                alignment:
+                    value ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: StudioTheme.gray900,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Adobe Spectrum 2 signature Pill Button (primary accent blue or secondary hairline outline).
+class SpectrumPillButton extends StatelessWidget {
+  const SpectrumPillButton({
+    super.key,
+    required this.label,
+    this.glyph,
+    this.primary = false,
+    this.expanded = false,
+    required this.onTap,
+  });
+
+  final String label;
+  final SpectrumGlyph? glyph;
+  final bool primary;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = Material(
+      color: primary ? StudioTheme.blueAccent : Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        hoverColor: primary
+            ? StudioTheme.blueAccentHover
+            : StudioTheme.gray200,
+        onTap: onTap,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: primary
+                ? null
+                : Border.all(color: StudioTheme.gray500, width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (glyph != null) ...[
+                SpectrumIcon(
+                  glyph!,
+                  size: 14,
+                  color: StudioTheme.gray900,
+                ),
+                const SizedBox(width: 7),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: primary ? StudioTheme.gray900 : StudioTheme.gray800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return expanded ? SizedBox(width: double.infinity, child: child) : child;
+  }
+}
+
+class _SpectrumHeaderPill extends StatelessWidget {
+  const _SpectrumHeaderPill({
+    required this.glyph,
+    required this.label,
+    required this.active,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  final SpectrumGlyph glyph;
+  final String label;
+  final bool active;
+  final Color activeColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: active ? activeColor : StudioTheme.gray200,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: active ? activeColor : StudioTheme.borderControl,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SpectrumIcon(
+                glyph,
+                size: 14,
+                color: active ? StudioTheme.gray900 : StudioTheme.gray700,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: active ? StudioTheme.gray900 : StudioTheme.gray800,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpectrumQuietIconBtn extends StatelessWidget {
+  const _SpectrumQuietIconBtn({
+    required this.glyph,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final SpectrumGlyph glyph;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        hoverColor: StudioTheme.gray200,
+        onTap: onTap,
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child: Center(
+            child: SpectrumIcon(glyph, size: 15, color: StudioTheme.gray700),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpectrumListRow extends StatelessWidget {
+  const _SpectrumListRow({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(5),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? StudioTheme.blueAccentSoft : StudioTheme.gray200,
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: selected
+                ? StudioTheme.blueAccentHover
+                : StudioTheme.borderSubtle,
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w600)),
+                  Text(subtitle,
+                      style: const TextStyle(
+                          fontSize: 11, color: StudioTheme.gray700)),
+                ],
+              ),
+            ),
+            const SpectrumIcon(SpectrumGlyph.chevronRight,
+                size: 14, color: StudioTheme.gray700),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SpectrumWell extends StatelessWidget {
+  const _SpectrumWell({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: StudioTheme.gray75,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: StudioTheme.borderSubtle),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
+  }
+}
+
+class _StatRow extends StatelessWidget {
+  const _StatRow(this.label, this.value);
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Text(label,
+              style: const TextStyle(fontSize: 12, color: StudioTheme.gray700)),
+          const Spacer(),
+          Flexible(
             child: Text(
-              display,
-              textAlign: TextAlign.right,
+              value,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: StudioTheme.gray800,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
@@ -793,166 +1598,24 @@ class _StudioSlider extends StatelessWidget {
   }
 }
 
-class _ChipToggle extends StatelessWidget {
-  const _ChipToggle({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          color: active
-              ? StudioTheme.accent.withValues(alpha: 0.16)
-              : Colors.white.withValues(alpha: 0.05),
-          border: Border.all(
-            color: active ? StudioTheme.accent : StudioTheme.border,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: active ? StudioTheme.accent : StudioTheme.textPrimary,
-          ),
-        ),
+InputDecoration _spectrumInput(String hint) => InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(color: StudioTheme.gray600, fontSize: 12),
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      filled: true,
+      fillColor: StudioTheme.gray75,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(4),
+        borderSide: const BorderSide(color: StudioTheme.borderControl),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(4),
+        borderSide: const BorderSide(color: StudioTheme.borderControl),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(4),
+        borderSide:
+            const BorderSide(color: StudioTheme.blueAccentHover, width: 1.5),
       ),
     );
-  }
-}
-
-class _PillButton extends StatelessWidget {
-  const _PillButton({
-    required this.icon,
-    required this.label,
-    this.active = false,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: _GlassCard(
-        radius: 999,
-        borderColor: active ? StudioTheme.accent : StudioTheme.border,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon,
-                size: 15,
-                color: active ? StudioTheme.accent : StudioTheme.textMuted),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-                color: active ? StudioTheme.accent : StudioTheme.textPrimary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _IconPill extends StatelessWidget {
-  const _IconPill({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        onTap: onTap,
-        child: _GlassCard(
-          radius: 999,
-          padding: const EdgeInsets.all(8),
-          child: Icon(icon, size: 16, color: StudioTheme.textMuted),
-        ),
-      ),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric(this.label, this.value);
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label,
-            style: const TextStyle(fontSize: 11, color: StudioTheme.textMuted)),
-        const SizedBox(height: 2),
-        Text(value,
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-      ],
-    );
-  }
-}
-
-class _GlassCard extends StatelessWidget {
-  const _GlassCard({
-    required this.child,
-    this.padding = EdgeInsets.zero,
-    this.radius = 18,
-    this.borderColor = StudioTheme.border,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final double radius;
-  final Color borderColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: StudioTheme.glass,
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: borderColor),
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
