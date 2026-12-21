@@ -155,7 +155,7 @@ pub async fn send_video_frame(
     let is_critical = (header.flags & crate::proto::flags::KEYFRAME) != 0
         || matches!(
             header.codec,
-            crate::proto::Codec::H264 | crate::proto::Codec::Hevc
+            crate::proto::Codec::H264 | crate::proto::Codec::Hevc | crate::proto::Codec::Av1
         );
     let total = FRAME_HEADER_LEN + payload.len();
     if !is_critical

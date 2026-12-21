@@ -81,6 +81,8 @@ class StudioController extends ChangeNotifier {
         'width': camera.width,
         'height': camera.height,
         'fps': camera.fps,
+        'codec': camera.codec,
+        'bitrateKbps': camera.bitrateKbps,
       });
       if (id != null) textureId = id;
     } on PlatformException catch (e) {
@@ -151,6 +153,11 @@ class StudioController extends ChangeNotifier {
     _core?.setCameraSettings(camera);
     if (role == AppRole.phone) {
       _cameraChannel.invokeMethod('update', {
+        'width': next.width,
+        'height': next.height,
+        'fps': next.fps,
+        'codec': next.codec,
+        'bitrateKbps': next.bitrateKbps,
         'zoom': next.zoom,
         'torch': next.torch,
         'autoExposure': next.autoExposure,

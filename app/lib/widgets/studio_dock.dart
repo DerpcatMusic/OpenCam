@@ -424,10 +424,19 @@ class _CameraPanel extends StatelessWidget {
               onTap: () => c.updateCamera(cam.copyWith(fps: cam.fps == 60 ? 30 : 60)),
             ),
             _ChipToggle(
-              label: cam.codec.toUpperCase(),
+              label: 'H.264',
+              active: cam.codec == 'h264',
+              onTap: () => c.updateCamera(cam.copyWith(codec: 'h264')),
+            ),
+            _ChipToggle(
+              label: 'HEVC',
               active: cam.codec == 'hevc',
-              onTap: () => c.updateCamera(
-                  cam.copyWith(codec: cam.codec == 'h264' ? 'hevc' : 'h264')),
+              onTap: () => c.updateCamera(cam.copyWith(codec: 'hevc')),
+            ),
+            _ChipToggle(
+              label: 'AV1',
+              active: cam.codec == 'av1',
+              onTap: () => c.updateCamera(cam.copyWith(codec: 'av1')),
             ),
             _ChipToggle(
               label: 'Mirror',

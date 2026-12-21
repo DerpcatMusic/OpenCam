@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.*
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
@@ -22,10 +23,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Lean native Android Camera2 + Hardware MediaCodec H.264 capture plugin.
+ * Native Android Camera2 + Hardware MediaCodec (HEVC / AV1 / H.264) capture plugin.
  *
- * Preview goes straight from Camera2 -> Flutter SurfaceTexture (zero-copy GPU).
- * Stream video goes straight from Camera2 -> MediaCodec input Surface -> Rust QUIC core via JNI.
+ * Preview flows Camera2 -> Flutter SurfaceTexture (zero-copy GPU).
+ * Video flows Camera2 -> hardware MediaCodec input Surface -> Rust QUIC/USB host via JNI.
  */
 class CameraPlugin(
     private val activity: Activity,
@@ -34,12 +35,14 @@ class CameraPlugin(
 
     companion object {
         private const val REQ_CAMERA = 4938
+        private const val CODEC_H264 = 1
+        private const val CODEC_HEVC = 2
+        private const val CODEC_AV1 = 5
 
         init {
             try {
                 System.loadLibrary("opencam_core")
             } catch (_: UnsatisfiedLinkError) {
-                // Core .so optional during pure-UI tests.
             }
         }
 
@@ -73,6 +76,10 @@ class CameraPlugin(
     private var width = 1280
     private var height = 720
     private var fps = 60
+    private var bitrateBps = 14_000_000
+    private var codecName = "hevc"
+    @Volatile
+    private var activeCodecId = CODEC_HEVC
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -81,6 +88,8 @@ class CameraPlugin(
                 width = (call.argument<Number>("width")?.toInt()) ?: 1280
                 height = (call.argument<Number>("height")?.toInt()) ?: 720
                 fps = (call.argument<Number>("fps")?.toInt()) ?: 60
+                bitrateBps = ((call.argument<Number>("bitrateKbps")?.toInt()) ?: 14_000) * 1000
+                codecName = (call.argument<String>("codec") ?: "hevc").lowercase()
 
                 if (ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA)
                     != PackageManager.PERMISSION_GRANTED
@@ -101,7 +110,29 @@ class CameraPlugin(
                 }
             }
             "update" -> {
-                applyControls(call)
+                val nextW = (call.argument<Number>("width")?.toInt()) ?: width
+                val nextH = (call.argument<Number>("height")?.toInt()) ?: height
+                val nextFps = (call.argument<Number>("fps")?.toInt()) ?: fps
+                val nextCodec = (call.argument<String>("codec") ?: codecName).lowercase()
+                val nextBitrate = ((call.argument<Number>("bitrateKbps")?.toInt())
+                    ?: (bitrateBps / 1000)) * 1000
+
+                val needsRestart = (nextW != width || nextH != height ||
+                    nextFps != fps || nextCodec != codecName || nextBitrate != bitrateBps)
+                width = nextW
+                height = nextH
+                fps = nextFps
+                codecName = nextCodec
+                bitrateBps = nextBitrate
+
+                if (needsRestart && cameraDevice != null) {
+                    val handle = engineHandle
+                    stopCamera()
+                    engineHandle = handle
+                    startCamera()
+                } else {
+                    applyControls(call)
+                }
                 result.success(null)
             }
             "stop" -> {
@@ -112,9 +143,37 @@ class CameraPlugin(
         }
     }
 
+    private fun resolveEncoder(preferred: String): Pair<String, Int> {
+        val candidates: List<Pair<String, Int>> = when (preferred) {
+            "av1" -> listOf(
+                MediaFormat.MIMETYPE_VIDEO_AV1 to CODEC_AV1,
+                MediaFormat.MIMETYPE_VIDEO_HEVC to CODEC_HEVC,
+                MediaFormat.MIMETYPE_VIDEO_AVC to CODEC_H264,
+            )
+            "hevc", "h265" -> listOf(
+                MediaFormat.MIMETYPE_VIDEO_HEVC to CODEC_HEVC,
+                MediaFormat.MIMETYPE_VIDEO_AVC to CODEC_H264,
+            )
+            else -> listOf(MediaFormat.MIMETYPE_VIDEO_AVC to CODEC_H264)
+        }
+        val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        for ((mime, id) in candidates) {
+            val hasHw = infos.any { info ->
+                info.isEncoder &&
+                    info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || info.isHardwareAccelerated)
+            }
+            if (hasHw) return mime to id
+        }
+        return MediaFormat.MIMETYPE_VIDEO_AVC to CODEC_H264
+    }
+
     @SuppressLint("MissingPermission")
     private fun startCamera(): Long? {
+        val savedHandle = engineHandle
         stopCamera()
+        engineHandle = savedHandle
+
         val mgr = activity.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val cameraId = mgr.cameraIdList.firstOrNull { id ->
             mgr.getCameraCharacteristics(id)
@@ -173,13 +232,15 @@ class CameraPlugin(
     }
 
     private fun startEncoder(): Surface? {
+        val (mime, codecId) = resolveEncoder(codecName)
+        activeCodecId = codecId
         return try {
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            val format = MediaFormat.createVideoFormat(mime, width, height).apply {
                 setInteger(
                     MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
                 )
-                setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 setInteger(MediaFormat.KEY_PRIORITY, 0)
@@ -187,7 +248,7 @@ class CameraPlugin(
                     setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
                 }
             }
-            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val codec = MediaCodec.createEncoderByType(mime)
             codec.setCallback(
                 object : MediaCodec.Callback() {
                     override fun onInputBufferAvailable(mc: MediaCodec, index: Int) {}
@@ -208,7 +269,7 @@ class CameraPlugin(
                                 try {
                                     nativePushFrame(
                                         handle,
-                                        1, // H.264
+                                        activeCodecId,
                                         width,
                                         height,
                                         0,

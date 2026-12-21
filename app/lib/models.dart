@@ -132,7 +132,7 @@ class CameraState {
     this.width = 1920,
     this.height = 1080,
     this.fps = 60,
-    this.codec = 'h264',
+    this.codec = 'hevc',
     this.bitrateKbps = 14000,
     this.zoom = 1.0,
     this.torch = false,

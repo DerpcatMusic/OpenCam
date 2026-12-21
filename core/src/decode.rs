@@ -24,7 +24,7 @@ impl VideoDecoder {
     pub fn new(codec: Codec) -> Result<Self> {
         #[cfg(feature = "decode")]
         let ff = match codec {
-            Codec::H264 | Codec::Hevc => Some(FfmpegDecoder::open(codec)?),
+            Codec::H264 | Codec::Hevc | Codec::Av1 => Some(FfmpegDecoder::open(codec)?),
             Codec::Rgba | Codec::I420 => None,
         };
         Ok(Self {
@@ -65,7 +65,7 @@ impl VideoDecoder {
                 i420_to_rgba(payload, hint_width, hint_height, out)?;
                 Ok(Some((hint_width, hint_height)))
             }
-            Codec::H264 | Codec::Hevc => {
+            Codec::H264 | Codec::Hevc | Codec::Av1 => {
                 #[cfg(feature = "decode")]
                 {
                     let dec = self.ff.as_mut().expect("ffmpeg decoder opened");
@@ -183,6 +183,7 @@ mod ff_impl {
             let id = match codec {
                 Codec::H264 => ffmpeg::codec::Id::H264,
                 Codec::Hevc => ffmpeg::codec::Id::HEVC,
+                Codec::Av1 => ffmpeg::codec::Id::AV1,
                 _ => bail!("non-compressed codec passed to FFmpeg"),
             };
             let found = ffmpeg::decoder::find(id).context("FFmpeg decoder missing")?;

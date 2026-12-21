@@ -598,7 +598,7 @@ impl Engine {
                         break;
                     }
                     let (hdr, payload) = item;
-                    if matches!(hdr.codec, Codec::H264 | Codec::Hevc)
+                    if matches!(hdr.codec, Codec::H264 | Codec::Hevc | Codec::Av1)
                         && payload.len() <= 512
                         && (hdr.flags & flags::KEYFRAME) == 0
                     {

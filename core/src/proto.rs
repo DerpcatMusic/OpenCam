@@ -31,6 +31,8 @@ pub enum Codec {
     Rgba = 3,
     /// Uncompressed tightly-packed I420 (YUV420p).
     I420 = 4,
+    /// Hardware AV1 OBU access unit.
+    Av1 = 5,
 }
 
 impl Codec {
@@ -41,6 +43,7 @@ impl Codec {
             2 => Ok(Self::Hevc),
             3 => Ok(Self::Rgba),
             4 => Ok(Self::I420),
+            5 => Ok(Self::Av1),
             other => bail!("unknown codec id {other}"),
         }
     }
