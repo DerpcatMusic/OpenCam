@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
-  <img src="assets/hero-dark.svg" alt="OpenCam. Your phone, as a studio PC webcam." width="100%">
-</picture>
+<img src="assets/hero.svg" alt="OpenCam. Your phone is the webcam." width="100%">
 
 <p align="center">
   <strong>Use your phone as a studio PC webcam over Wi-Fi, Tailscale, or USB — no cloud, no account.</strong><br>
@@ -13,18 +10,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="https://img.shields.io/github/v/release/DerpcatMusic/OpenCam?style=flat&colorA=222222&colorB=8a9de0" alt="Latest release"></a>
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases"><img src="https://img.shields.io/github/downloads/DerpcatMusic/OpenCam/total?style=flat&colorA=222222&colorB=5dd6b4" alt="Total downloads"></a>
-  <a href="https://github.com/DerpcatMusic/OpenCam/stargazers"><img src="https://img.shields.io/github/stars/DerpcatMusic/OpenCam?style=flat&colorA=222222&colorB=f5b85c" alt="GitHub stars"></a>
-  <a href="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DerpcatMusic/OpenCam/ci.yml?branch=main&style=flat&colorA=222222&label=CI" alt="CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/DerpcatMusic/OpenCam?style=flat&colorA=222222&colorB=90a2dd" alt="MIT license"></a>
-  <a href="https://discord.gg/7hpCbGasQa"><img src="https://img.shields.io/badge/Discord-Matari_Audio-5865F2?style=flat&colorA=222222&logo=discord&logoColor=white" alt="Discord"></a>
+  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="https://img.shields.io/github/v/release/DerpcatMusic/OpenCam?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="Latest release"></a>
+  <a href="https://github.com/DerpcatMusic/OpenCam/releases"><img src="https://img.shields.io/github/downloads/DerpcatMusic/OpenCam/total?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="Total downloads"></a>
+  <a href="https://github.com/DerpcatMusic/OpenCam/stargazers"><img src="https://img.shields.io/github/stars/DerpcatMusic/OpenCam?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="GitHub stars"></a>
+  <a href="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DerpcatMusic/OpenCam/ci.yml?branch=main&style=flat-square&colorA=0c0c0c&label=CI" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/DerpcatMusic/OpenCam?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="MIT license"></a>
+  <a href="https://discord.gg/7hpCbGasQa"><img src="https://img.shields.io/badge/Discord-Matari_Audio-5681ff?style=flat-square&colorA=0c0c0c&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="assets/btn-download.svg" alt="Download OpenCam" height="54"></a>&nbsp;
-  <a href="https://discord.gg/7hpCbGasQa"><img src="assets/btn-discord.svg" alt="Join Discord" height="54"></a>&nbsp;
-  <a href="https://www.patreon.com/derpcatmusic"><img src="assets/btn-support.svg" alt="Support on Patreon" height="54"></a>
+  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="assets/btn-download.svg" alt="Download OpenCam" height="48"></a>&nbsp;
+  <a href="https://www.patreon.com/derpcatmusic"><img src="assets/btn-support.svg" alt="Support on Patreon" height="48"></a>
 </p>
 
 <p align="center">
