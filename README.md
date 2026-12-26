@@ -1,65 +1,60 @@
-<p align="center">
-  <img src="assets/opencam-512.png" width="136" height="136" alt="OpenCam Icon" />
-</p>
-
-<h1 align="center">OpenCam</h1>
-
-<p align="center">
-  <strong>Open-source, studio-grade phone-to-PC webcam.</strong><br/>
-  Zero cloud. Zero accounts. Instant QR scan or USB. Built on Rust + Flutter + WGSL GPU shaders.
-</p>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
+  <img src="assets/hero-dark.svg" alt="OpenCam. Your phone, as a studio PC webcam." width="100%">
+</picture>
 
 <p align="center">
-  <a href="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml">
-    <img src="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml/badge.svg" alt="CI" />
-  </a>
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest">
-    <img src="https://img.shields.io/github/v/release/DerpcatMusic/OpenCam?label=Download&color=2680EB" alt="Latest Release" />
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT-2D9D78" alt="MIT License" />
-  </a>
+  Use your phone as a desktop webcam over Wi-Fi, Tailscale, or USB. No cloud and no account.<br/>
+  Built with Rust, Flutter, and WGSL GPU shaders.
 </p>
 
----
+<p align="center">
+  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><strong>Download</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="LICENSE">MIT License</a>
+</p>
+
+<!-- derpcat-support -->
+<p align="center">
+  <a href="https://www.patreon.com/derpcatmusic">
+    <img src=".github/support-derpcat.svg" alt="Donate on Patreon" width="440">
+  </a>
+</p>
+<!-- /derpcat-support -->
 
 ## Download
 
-Grab the latest prebuilt binary for your OS from **[GitHub Releases](https://github.com/DerpcatMusic/OpenCam/releases/latest)**:
+Get the latest prebuilt binary from [GitHub Releases](https://github.com/DerpcatMusic/OpenCam/releases/latest):
 
 | Platform | Binary | Install |
 | --- | --- | --- |
-| **Windows (x64)** | `OpenCam-windows-x86_64.zip` | Unzip and double-click `opencam.exe` |
-| **macOS (Apple Silicon)** | `OpenCam-macos-arm64.dmg` | Open DMG and drag **OpenCam** to Applications |
+| **Windows (x64)** | `OpenCam-windows-x86_64.zip` | Unzip and run `opencam.exe` |
+| **macOS (Apple Silicon)** | `OpenCam-macos-arm64.dmg` | Open the DMG and drag **OpenCam** to Applications |
 | **Linux (x64)** | `OpenCam-linux-x86_64.tar.gz` | Extract and run `./install-desktop.sh` (or `./opencam`) |
-| **Android (ARM64)** | `OpenCam-android-arm64.apk` | Install APK on your phone |
+| **Android (ARM64)** | `OpenCam-android-arm64.apk` | Install the APK on your phone |
 
----
+## Quick start
 
-## 3-Step Quick Start (No IP Typing Required)
+1. **Open OpenCam on your PC.** A QR code appears with your Wi-Fi LAN and Tailscale addresses.
+2. **Open OpenCam on your phone.** Tap **Scan PC Code**, or plug in a USB cable and click **Connect USB Phone** on PC.
+3. **Click Virtual Cam.** Pick **OpenCam** in OBS, Zoom, Discord, Google Meet, or your browser.
 
-1. **Open OpenCam on your PC** — a scannable QR code appears immediately (carrying both your Wi-Fi LAN and Tailscale addresses).
-2. **Open OpenCam on your phone** — tap **Scan PC Code** (or plug in a USB cable and click **Connect USB Phone** on PC).
-3. **Click Virtual Cam** — pick **OpenCam** in OBS, Zoom, Discord, Google Meet, or any browser.
+## Features
 
----
+- **Simple and Pro modes:** Start in **Simple** mode for presets, quality tiles, mirror/zoom, and virtual cam, or switch to **Pro** for manual camera controls.
+- **Full-sensor open gate and native lenses:** Stream your phone's full uncropped `4:3` sensor, pick `Ultra-Wide`, `Wide`, `Telephoto`, or `Front` lenses and native Camera2 modes, or set custom `W × H` resolutions (`9:16`, `1:1`, `1440p`, `4K`).
+- **HEVC, AV1, and H.264 over QUIC (TLS 1.3):** Pinned ECDSA SHA-256 certificates, 0-RTT reconnect, and automatic LAN, Tailscale, or USB (`adb forward`) transport.
+- **WGSL GPU grading:** Single-pass Vulkan, Metal, and DX12 compute shaders for Exposure, Contrast, Saturation, Temperature, Tint, Sharpen, Vignette, Lens Distortion, Focus Peaking, and Zebra 92%.
+- **Native GPU texture bridges:** Shared Rust core (`core/`) bound via `dart:ffi` to `FlPixelBufferTexture` (Linux), `CVPixelBuffer` Metal (macOS), `PixelBufferTexture` (Windows), and Camera2 `SurfaceTexture` + `MediaCodec` (Android).
 
-## Why OpenCam
-
-- **Simple by default, Pro on demand:** Start in **Simple** mode (1-click presets, quality tiles, mirror/zoom, instant virtual cam) or flip the top-bar toggle to **Pro** for Camo-grade manual studio controls.
-- **Full-Sensor Open Gate & Custom Resolutions:** Stream your phone's full uncropped sensor (`4:3` open gate), pick any native lens (`Ultra-Wide`, `Wide`, `Telephoto`, `Front`) and native Camera2 sensor mode, or type any custom `W × H` resolution (`9:16`, `1:1`, `1440p`, `4K`).
-- **HEVC, AV1 & H.264 over QUIC (TLS 1.3):** Pinned ECDSA SHA-256 certificates, zero TCP head-of-line blocking, 0-RTT reconnect, automatic LAN + Tailscale + USB (`adb forward`) transport.
-- **Real-Time WGSL GPU Shaders:** Single-pass Vulkan / Metal / DX12 compute grading (Exposure, Contrast, Saturation, Temperature, Tint, Sharpen, Vignette, Lens Distortion, Focus Peaking, Zebra 92%) with per-parameter reset buttons and instant presets.
-- **Native Zero-Copy Performance:** Shared Rust engine (`core/`) bound directly via lean `dart:ffi` + native GPU texture bridges (`FlPixelBufferTexture` on Linux, `CVPixelBuffer` Metal on macOS, `PixelBufferTexture` on Windows, Camera2 `SurfaceTexture` + hardware `MediaCodec` + JNI on Android).
-
----
-
-## Build from Source
+## Build from source
 
 ### Prerequisites
 - Rust (`stable`), Flutter (`stable`), and FFmpeg dev libraries (`libavcodec`, `libavformat`, `libavutil`, `libswscale`, `libclang`).
 
-### Linux Desktop
+### Linux desktop
 ```bash
 cargo build -p opencam-core --release
 mkdir -p app/linux/libs && cp target/release/libopencam_core.so app/linux/libs/
@@ -73,12 +68,10 @@ rustup target add aarch64-linux-android
 bash scripts/build-android.sh
 ```
 
-### Linux Virtual Camera (One-Time)
+### Linux virtual camera (one-time)
 ```bash
 sudo modprobe v4l2loopback card_label=OpenCam exclusive_caps=1
 ```
-
----
 
 ## License
 
