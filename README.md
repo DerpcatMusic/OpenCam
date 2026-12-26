@@ -1,31 +1,33 @@
-<img src="assets/hero.svg" alt="OpenCam. Your phone is the webcam." width="100%">
+<div align="center">
+  <img src="assets/opencam-512.png" alt="OpenCam" width="84" height="84">
+  <h1>OpenCam</h1>
+  <p><strong>Turn your phone into a studio-grade PC webcam over Wi-Fi, Tailscale, or USB.</strong><br>
+  4K open-gate · HEVC / AV1 / H.264 · 10 WGSL GPU shaders · QUIC TLS 1.3 · Zero cloud, zero account.</p>
 
-<p align="center">
-  <strong>Use your phone as a studio PC webcam over Wi-Fi, Tailscale, or USB — no cloud, no account.</strong><br>
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><strong>Releases</strong></a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#build-from-source">Build from source</a> ·
-  <a href="https://discord.gg/7hpCbGasQa">Discord</a>
-</p>
+  <p>
+    <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="https://img.shields.io/github/v/release/DerpcatMusic/OpenCam?style=flat-square&colorA=1b1b1b&colorB=5681ff" alt="Latest release"></a>
+    <a href="https://github.com/DerpcatMusic/OpenCam/releases"><img src="https://img.shields.io/github/downloads/DerpcatMusic/OpenCam/total?style=flat-square&colorA=1b1b1b&colorB=5681ff" alt="Total downloads"></a>
+    <a href="https://github.com/DerpcatMusic/OpenCam/stargazers"><img src="https://img.shields.io/github/stars/DerpcatMusic/OpenCam?style=flat-square&colorA=1b1b1b&colorB=5681ff" alt="GitHub stars"></a>
+    <a href="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DerpcatMusic/OpenCam/ci.yml?branch=main&style=flat-square&colorA=1b1b1b&label=CI" alt="CI status"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/DerpcatMusic/OpenCam?style=flat-square&colorA=1b1b1b&colorB=5681ff" alt="MIT license"></a>
+    <a href="https://discord.gg/7hpCbGasQa"><img src="https://img.shields.io/badge/Discord-Matari_Audio-5681ff?style=flat-square&colorA=1b1b1b&logo=discord&logoColor=white" alt="Discord"></a>
+  </p>
 
-<p align="center">
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="https://img.shields.io/github/v/release/DerpcatMusic/OpenCam?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="Latest release"></a>
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases"><img src="https://img.shields.io/github/downloads/DerpcatMusic/OpenCam/total?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="Total downloads"></a>
-  <a href="https://github.com/DerpcatMusic/OpenCam/stargazers"><img src="https://img.shields.io/github/stars/DerpcatMusic/OpenCam?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="GitHub stars"></a>
-  <a href="https://github.com/DerpcatMusic/OpenCam/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/DerpcatMusic/OpenCam/ci.yml?branch=main&style=flat-square&colorA=0c0c0c&label=CI" alt="CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/DerpcatMusic/OpenCam?style=flat-square&colorA=0c0c0c&colorB=5681ff" alt="MIT license"></a>
-  <a href="https://discord.gg/7hpCbGasQa"><img src="https://img.shields.io/badge/Discord-Matari_Audio-5681ff?style=flat-square&colorA=0c0c0c&logo=discord&logoColor=white" alt="Discord"></a>
-</p>
+  <p>
+    <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="assets/btn-download-flat.svg" alt="Download OpenCam" height="42"></a>&nbsp;
+    <a href="https://www.patreon.com/derpcatmusic"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/btn-patreon-dark.svg"><img src="assets/btn-patreon-light.svg" alt="Patreon" height="42"></picture></a>
+  </p>
 
-<p align="center">
-  <a href="https://github.com/DerpcatMusic/OpenCam/releases/latest"><img src="assets/btn-download.svg" alt="Download OpenCam" height="48"></a>&nbsp;
-  <a href="https://www.patreon.com/derpcatmusic"><img src="assets/btn-support.svg" alt="Support on Patreon" height="48"></a>
-</p>
+  <p>
+    <a href="#download">Download</a> ·
+    <a href="#quick-start">Quick start</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#build-from-source">Build from source</a> ·
+    <a href="https://discord.gg/7hpCbGasQa">Discord</a>
+  </p>
+</div>
 
-<p align="center">
-  <strong>4 platforms</strong> · <strong>3 codecs (HEVC, AV1, H.264)</strong> · <strong>10 GPU shader controls</strong> · <strong>QUIC TLS 1.3</strong> · <strong>0 cloud</strong>
-</p>
+---
 
 ## Download
 
