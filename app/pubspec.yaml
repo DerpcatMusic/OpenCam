@@ -1,7 +1,7 @@
 name: opencam
 description: "OpenCam v2 — fast, calm, cross-platform phone-to-desktop studio webcam powered by QUIC, WGSL/Impeller shaders, and direct virtual camera output."
 publish_to: 'none'
-version: 2.0.0+1
+version: 2.0.1+2
 
 environment:
   sdk: ^3.10.0

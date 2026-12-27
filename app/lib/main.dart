@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
 import 'theme.dart';
+import 'widgets/phone_view.dart';
 import 'widgets/studio_dock.dart';
 import 'widgets/viewfinder.dart';
 
@@ -51,7 +52,11 @@ class _StudioPageState extends State<StudioPage> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,
-      builder: (context, _) => CallbackShortcuts(
+      builder: (context, _) {
+        if (_controller.role == AppRole.phone) {
+          return PhoneCameraView(controller: _controller);
+        }
+        return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape):
               _controller.closePanel,
@@ -107,7 +112,8 @@ class _StudioPageState extends State<StudioPage> {
             ),
           ),
         ),
-      ),
+      );
+      },
     );
   }
 }
