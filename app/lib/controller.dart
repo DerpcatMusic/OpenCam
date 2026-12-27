@@ -27,10 +27,19 @@ class StudioController extends ChangeNotifier {
   AppRole role = (Platform.isAndroid || Platform.isIOS)
       ? AppRole.phone
       : AppRole.desktop;
-  StudioTab? activeTab = StudioTab.connect;
+  StudioTab? activeTab = (Platform.isAndroid || Platform.isIOS)
+      ? null
+      : StudioTab.connect;
   bool proMode = false;
   bool showGrid = false;
   bool scanningQr = false;
+  bool cameraPermissionDenied = false;
+  bool cameraPermissionPermanent = false;
+  bool cameraStarting = false;
+  int previewWidth = 1920;
+  int previewHeight = 1080;
+  int sensorOrientation = 90;
+  String activeFacing = 'back';
   String activePreset = 'Natural';
 
   LookState look = const LookState();
@@ -79,14 +88,66 @@ class StudioController extends ChangeNotifier {
   }
 
   Future<dynamic> _onCameraCallback(MethodCall call) async {
-    if (call.method == 'onQrScanned') {
-      final uri = (call.arguments as String?)?.trim() ?? '';
-      if (uri.startsWith('opencam2://')) {
-        scanningQr = false;
-        streamToPcUri(uri);
-      }
+    switch (call.method) {
+      case 'onQrScanned':
+        final uri = (call.arguments as String?)?.trim() ?? '';
+        if (uri.startsWith('opencam2://')) {
+          scanningQr = false;
+          streamToPcUri(uri);
+        }
+      case 'onCameraStarted':
+        _applyCameraStartResult(call.arguments);
+        unawaited(_refreshLocalLenses());
+        notifyListeners();
+      case 'onCameraError':
+        cameraStarting = false;
+        statusMessage = (call.arguments as String?) ?? 'Camera error';
+        notifyListeners();
     }
     return null;
+  }
+
+  void _applyCameraStartResult(dynamic res) {
+    if (res is Map) {
+      final id = res['textureId'];
+      if (id is int) textureId = id;
+      final w = res['width'];
+      if (w is int && w > 0) previewWidth = w;
+      final h = res['height'];
+      if (h is int && h > 0) previewHeight = h;
+      final orient = res['sensorOrientation'];
+      if (orient is int) sensorOrientation = orient;
+      final facing = res['facing'];
+      if (facing is String && facing.isNotEmpty) activeFacing = facing;
+      final lensId = res['lensId'];
+      if (lensId is String && lensId.isNotEmpty && lensId != camera.lensId) {
+        camera = camera.copyWith(lensId: lensId);
+      }
+      cameraPermissionDenied = false;
+      cameraPermissionPermanent = false;
+      cameraStarting = false;
+      if (statusMessage.toLowerCase().contains('permission')) {
+        statusMessage = '';
+      }
+    } else if (res is int) {
+      textureId = res;
+      cameraPermissionDenied = false;
+      cameraPermissionPermanent = false;
+      cameraStarting = false;
+    }
+  }
+
+  Future<void> _refreshLocalLenses() async {
+    try {
+      final raw = await _cameraChannel.invokeMethod<List<dynamic>>('getLenses');
+      if (raw != null && raw.isNotEmpty) {
+        final lenses = raw
+            .whereType<Map<dynamic, dynamic>>()
+            .map((m) => LensInfo.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+        _core?.setLocalLenses(lenses);
+      }
+    } catch (_) {}
   }
 
   void _startDesktopReceiver() {
@@ -113,33 +174,71 @@ class StudioController extends ChangeNotifier {
   }
 
   Future<void> _startPhoneHost() async {
-    // Enumerate real phone Camera2 lenses & full-sensor resolutions first.
-    try {
-      final raw = await _cameraChannel.invokeMethod<List<dynamic>>('getLenses');
-      if (raw != null && raw.isNotEmpty) {
-        final lenses = raw
-            .whereType<Map<dynamic, dynamic>>()
-            .map((m) => LensInfo.fromJson(Map<String, dynamic>.from(m)))
-            .toList();
-        _core?.setLocalLenses(lenses);
-      }
-    } catch (_) {}
-
+    await _refreshLocalLenses();
     final port = _core?.startHost('OpenCam Phone') ?? 4938;
     pairingUri =
         _core?.pairingUri('OpenCam Phone', port) ?? 'opencam2://127.0.0.1:$port';
+    await _startPhoneCamera(port: port);
+  }
+
+  Future<void> _startPhoneCamera({int port = 4938}) async {
+    cameraStarting = true;
+    notifyListeners();
     try {
-      final id = await _cameraChannel.invokeMethod<int>('start', {
+      final res = await _cameraChannel.invokeMethod<dynamic>('start', {
         'handle': _core?.handleAddress ?? 0,
         ...camera.toMap(),
       });
-      if (id != null) textureId = id;
+      _applyCameraStartResult(res);
+      await _refreshLocalLenses();
     } on PlatformException catch (e) {
-      statusMessage = e.message ?? 'Camera permission required';
+      cameraStarting = false;
+      if (e.code == 'PERMISSION_PERMANENT') {
+        cameraPermissionDenied = true;
+        cameraPermissionPermanent = true;
+        statusMessage = e.message ?? 'Camera permission denied in settings';
+      } else if (e.code == 'PERMISSION_DENIED' || e.code == 'PERMISSION') {
+        cameraPermissionDenied = true;
+        cameraPermissionPermanent = false;
+        statusMessage = e.message ?? 'Camera permission required';
+      } else if (e.code != 'PERMISSION_SUPERSEDED') {
+        statusMessage = e.message ?? 'Could not start camera';
+      }
     } on MissingPluginException {
+      cameraStarting = false;
       statusMessage = 'Hosting QUIC on port $port (no mobile camera on PC)';
     }
     notifyListeners();
+  }
+
+  Future<void> requestCameraPermission() async {
+    await _startPhoneCamera();
+  }
+
+  Future<void> openAppSettings() async {
+    try {
+      await _cameraChannel.invokeMethod('openAppSettings');
+    } catch (_) {}
+  }
+
+  void toggleTorch() {
+    updateCamera(camera.copyWith(torch: !camera.torch));
+  }
+
+  void flipCamera() {
+    final lenses = telemetry.lenses;
+    final wantFront = activeFacing != 'front';
+    if (lenses.isNotEmpty) {
+      final target = lenses.firstWhere(
+        (l) => wantFront ? l.facing == 'front' : l.facing == 'back',
+        orElse: () => lenses.first,
+      );
+      if (target.id != camera.lensId) {
+        updateCamera(camera.copyWith(lensId: target.id));
+        return;
+      }
+    }
+    updateCamera(camera.copyWith(lensId: wantFront ? '1' : '0'));
   }
 
   void _onTick() {
@@ -288,14 +387,32 @@ class StudioController extends ChangeNotifier {
   }
 
   Future<void> toggleQrScan() async {
-    scanningQr = !scanningQr;
+    if (!scanningQr && textureId == null) {
+      await requestCameraPermission();
+      if (textureId == null) return;
+    }
+    final next = !scanningQr;
     try {
-      await _cameraChannel.invokeMethod('setQrScan', scanningQr);
+      final enabled = await _cameraChannel.invokeMethod<bool>('setQrScan', next);
+      scanningQr = enabled ?? next;
+    } on PlatformException catch (e) {
+      scanningQr = false;
+      if (e.code == 'PERMISSION_DENIED') {
+        cameraPermissionDenied = true;
+      }
+      statusMessage = e.message ?? 'Camera permission required to scan QR';
     } catch (_) {
       scanningQr = false;
       statusMessage = 'QR camera scanner is available on Android/iOS';
     }
     notifyListeners();
+  }
+
+  void disconnectPhoneStream() {
+    _core?.disconnect();
+    _core?.startHost('OpenCam Phone');
+    statusMessage = 'Disconnected — ready to scan PC QR';
+    _pollTelemetry();
   }
 
   void streamToPcUri(String uri) {

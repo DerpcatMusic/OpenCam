@@ -1,6 +1,9 @@
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:opencam/controller.dart';
 import 'package:opencam/main.dart';
+import 'package:opencam/theme.dart';
+import 'package:opencam/widgets/phone_view.dart';
 
 void main() {
   testWidgets(
@@ -64,5 +67,43 @@ void main() {
     expect(find.text('Connect'), findsOneWidget);
     expect(find.text('Looks'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
+  });
+
+  testWidgets('PhoneCameraView shows permission gate (not PC UI) when camera not started, and live HUD once started',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final controller = StudioController()
+      ..role = AppRole.phone
+      ..cameraPermissionDenied = true;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: StudioTheme.dark(),
+        home: ListenableBuilder(
+          listenable: controller,
+          builder: (_, _) => PhoneCameraView(controller: controller),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Must show phone permission gate, NOT desktop onboarding
+    expect(find.text('Camera Access Needed'), findsOneWidget);
+    expect(find.text('Allow Camera Access'), findsOneWidget);
+    expect(find.text('Connect Your Phone'), findsNothing);
+    expect(find.text('Try Test Camera & Shaders'), findsNothing);
+
+    // Simulate camera starting -> live viewfinder + Scan PC QR CTA appear
+    controller
+      ..textureId = 7
+      ..cameraPermissionDenied = false
+      ..notifyListeners();
+    await tester.pump();
+
+    expect(find.text('Scan PC QR Code'), findsOneWidget);
+    expect(find.byType(Texture), findsOneWidget);
   });
 }
